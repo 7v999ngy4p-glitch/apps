@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>サッと</title>
+<meta name="claude:search" content="PDFと画像をためておいてすぐ開けるビューア。ファイル名とPDFの中身で検索でき、前回のページから続きを読める。サムネイルが並ぶ本棚型の画面。iOSのプレビューやファイルアプリの代わり。">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="サッと">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<style>
+:root{--bg:#f2f3f5;--card:#fff;--fg:#1b1d21;--mut:#747a84;--ac:#2563eb;--view:#dfe1e5}
+@media(prefers-color-scheme:dark){:root{--bg:#111317;--card:#1e2127;--fg:#eef0f3;--mut:#9098a3;--ac:#5b8cff;--view:#07080a}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px -apple-system,"Hiragino Sans",sans-serif}
+button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:var(--card);border-radius:12px;min-height:44px;min-width:44px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#home{padding:calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
+.top{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 0;display:flex;gap:8px}
+#q{flex:1;min-width:0;border:0;border-radius:12px;background:var(--card);padding:0 14px;height:44px;outline:0}
+#menu{position:absolute;right:0;top:58px;display:grid;gap:4px;padding:6px;background:var(--card);border-radius:16px;box-shadow:0 6px 24px #0003}#menu button{background:var(--bg);padding:0 20px}
+#crumb{display:flex;align-items:center;gap:8px;margin-bottom:12px}#crumb b{min-width:0;overflow-wrap:anywhere}
+.f .t.dir{display:flex;align-items:center;justify-content:center;font-size:64px}
+.f.on{outline:3px solid var(--ac)}.f .ck{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:99px;background:#0005;border:2px solid #fff;color:#fff;display:flex;align-items:center;justify-content:center;pointer-events:none}.f.on .ck{background:var(--ac)}
+#selbar{position:fixed;z-index:3;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px;align-items:center;background:var(--card);border-radius:18px;padding:8px;box-shadow:0 6px 24px #0003}#selbar span{flex:1;font-size:13px;font-weight:600;text-align:center}#selbar button{background:var(--bg);padding:0 10px;font-size:14px}#selbar button:disabled{opacity:.35}
+#home.sel{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+#sync{display:flex;align-items:center;gap:8px;margin:-4px 0 14px;font-size:12px;color:var(--mut)}#sync button{padding:0 12px;font-size:13px;min-height:36px;border-radius:99px;color:var(--fg);flex:none}#sync span{flex:1;min-width:0}
+#add{background:var(--ac);color:#fff;padding:0 16px;font-weight:600}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}#sort{margin-left:auto;border:0;border-radius:99px;background:var(--card);color:var(--fg);padding:0 12px;min-height:36px;font:inherit;font-size:14px}.tabs button{padding:0 16px;border-radius:99px;min-height:36px;color:var(--mut)}
+.tabs button.on{background:var(--fg);color:var(--bg)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.f{background:var(--card);border-radius:14px;overflow:hidden;position:relative}
+.f .t{aspect-ratio:4/3;background:var(--view) center top/cover;cursor:pointer}
+.f .n{padding:8px 44px 2px 10px;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f .m{padding:0 44px 10px 10px;font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f .e{position:absolute;right:0;bottom:0;background:none;color:var(--mut)}
+#empty{text-align:center;color:var(--mut);margin-top:20vh;line-height:1.9}
+#msg{position:fixed;z-index:9;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom));background:#000d;color:#fff;padding:10px 16px;border-radius:99px;font-size:13px;width:max-content;max-width:90%}
+</style>
+<div id="home">
+  <div class="top"><input id="q" type="search" placeholder="名前・PDFの中身で検索"><button id="selb" style="padding:0 12px">選択</button><button id="add">＋ 追加</button><div id="menu" hidden><button id="mf">ファイル</button><button id="md">フォルダ</button></div></div>
+  <div class="tabs"><button data-k="" class="on">すべて</button><button data-k="pdf">PDF</button><button data-k="img">画像</button><button data-k="vid">動画</button><select id="sort" aria-label="並べ替え"><option value="open">最近開いた順</option><option value="new">追加が新しい順</option><option value="old">追加が古い順</option><option value="az">名前順（A→ん）</option><option value="za">名前順（ん→A）</option></select></div>
+  <div id="sync" hidden><button id="syb"></button><span id="syt"></span><button id="syoff" hidden>オフにする</button></div>
+  <div id="crumb" hidden><button id="up" aria-label="戻る">‹</button><b></b></div>
+  <div id="grid"></div>
+  <div id="empty" hidden></div>
+  <div id="selbar" hidden><button id="sall">全選択</button><span></span><button id="smv">移動</button><button id="sdel" style="color:#e5484d">削除</button></div>
+  <input id="pickd" type="file" webkitdirectory multiple hidden>
+  <input id="pick" type="file" multiple accept="application/pdf,.pdf,image/*,video/*,.mov,.mp4,.m4v,.webm" hidden>
+</div>
+<style>
+#view{position:fixed;inset:0;background:var(--view);display:flex;flex-direction:column;z-index:5}
+.bar{display:flex;align-items:center;gap:6px;background:var(--card);padding:calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 6px calc(8px + env(safe-area-inset-left))}
+.bar button{background:var(--bg)}
+#name{flex:1;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pg{font-size:12px;padding:0 8px;font-variant-numeric:tabular-nums}
+#sc{flex:1;overflow:auto;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+#pages{margin:0 auto;padding-bottom:env(safe-area-inset-bottom)}
+.p{position:relative;background:#fff;margin:0 auto 8px}.p canvas,#pages img{display:block;width:100%;height:100%}
+#pages img{height:auto}#pages video{display:block;width:100%;max-height:calc(100dvh - 64px - env(safe-area-inset-top));background:#000}
+</style>
+<div id="view" hidden>
+  <div class="bar"><button id="back" aria-label="戻る">‹</button><div id="name"></div><button id="pg"></button><button id="zo" aria-label="縮小">−</button><button id="zi" aria-label="拡大">＋</button></div>
+  <div id="sc"><div id="pages"></div></div>
+</div>
+<style>
+#dlg{position:fixed;inset:0;z-index:8;background:#0007;display:flex;align-items:center;justify-content:center;padding:20px}
+#dlg>div{background:var(--card);border-radius:18px;padding:16px;width:100%;max-width:340px;display:grid;gap:10px}
+#dlg input{height:44px;border-radius:12px;border:0;background:var(--bg);padding:0 12px;min-width:0}
+#dlg button{background:var(--bg)}#dlg .r{display:flex;gap:8px}#dlg .r button{flex:1}
+</style>
+<div id="dlg" hidden><div><b id="dt"></b><input id="di"><div class="r"><button id="ddel" style="color:#e5484d"></button><button id="dx">やめる</button><button id="dok"></button></div></div></div>
+<div id="msg" hidden></div>
+<script src="vendor/pdf.min.js"></script>
+<script src="vendor/cmaps.js"></script>
+<script>
+const $=i=>document.getElementById(i);
+pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('vendor/pdf.worker.min.js',location.href).href;
+class CMF{async fetch({name}){const b=CMAPS[name];if(!b)throw Error('cmap '+name);return{cMapData:Uint8Array.from(atob(b),c=>c.charCodeAt(0)),compressionType:1}}}
+const OPT={CMapReaderFactory:CMF,cMapUrl:'x/',cMapPacked:true,useWorkerFetch:false};
+const open_=data=>pdfjsLib.getDocument({data,...OPT}).promise;
+let graves=[],dir='',sel=null,vis=[],shown=[],nav=[],db=null,mem={meta:new Map,blob:new Map},list=[],kind='';
+const req=r=>new Promise((a,b)=>{r.onsuccess=()=>a(r.result);r.onerror=()=>b(r.error)});
+async function init(){
+  try{const o=indexedDB.open('satto',1);o.onupgradeneeded=()=>{o.result.createObjectStore('meta');o.result.createObjectStore('blob')};db=await req(o);
+    list=await req(db.transaction('meta').objectStore('meta').getAll());graves=list.filter(m=>m.deleted);list=list.filter(m=>!m.deleted);navigator.storage?.persist?.()}
+  catch(e){db=null;say('この環境では保存できないので、閉じると消える')}
+  draw();
+}
+const st=s=>db.transaction(s,'readwrite').objectStore(s);
+async function put(s,k,v){if(db)await req(st(s).put(v,k));else mem[s].set(k,v)}
+async function del(s,k){if(db)await req(st(s).delete(k));else mem[s].delete(k)}
+const getBlob=k=>db?req(db.transaction('blob').objectStore('blob').get(k)):mem.blob.get(k);
+let mt;function say(t,ms=2500){const m=$('msg');m.textContent=t;m.hidden=!t;clearTimeout(mt);if(ms)mt=setTimeout(()=>m.hidden=true,ms)}
+const norm=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+function thumb(src,w,h){const c=document.createElement('canvas'),s=320/w;c.width=320;c.height=Math.min(h*s,420);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(src,0,0,320,h*s);return c.toDataURL('image/jpeg',.7)}
+function vthumb(blob){return new Promise(res=>{
+  const v=document.createElement('video'),u=URL.createObjectURL(blob);let done=0;
+  const end=t=>{if(done++)return;clearTimeout(tm);v.removeAttribute('src');v.load();URL.revokeObjectURL(u);res(t)};
+  const tm=setTimeout(()=>end(''),6000);
+  v.muted=true;v.playsInline=true;v.preload='auto';
+  v.onloadeddata=()=>{v.currentTime=Math.min(.5,(v.duration||1)/2)};
+  v.onseeked=()=>{try{end(v.videoWidth?thumb(v,v.videoWidth,v.videoHeight):'')}catch{end('')}};
+  v.onerror=()=>end('');v.src=u;v.load();
+})}
+async function remove(m){
+  if(m.synced||m.asset){const t={id:m.id,deleted:true,asset:m.asset};graves.push(t);await put('meta',m.id,t)}else await del('meta',m.id);
+  await del('blob',m.id);kick();
+}
+function touch(m){m.mt=Date.now();put('meta',m.id,m);kick()}
+async function add(files,pre){
+  let n=0;
+  for(const f of files){
+    if(f.name.startsWith('.'))continue;
+    const pdf=f.type=='application/pdf'||/\.pdf$/i.test(f.name);
+    const vid=f.type.startsWith('video/')||/\.(mov|mp4|m4v|webm)$/i.test(f.name);
+    if(!pdf&&!vid&&!f.type.startsWith('image/'))continue;
+    say(`読み込み中… ${f.name}`,0);
+    const m={id:Date.now()+Math.random().toString(36).slice(2),name:f.name,kind:pdf?'pdf':vid?'vid':'img',added:Date.now(),at:Date.now(),page:1,text:[],thumb:'',folder:f.webkitRelativePath?f.webkitRelativePath.split('/').slice(0,-1).join('/'):dir};
+    try{
+      const buf=vid?null:await f.arrayBuffer(),blob=vid?f:new Blob([buf],{type:pdf?'application/pdf':f.type});
+      if(pdf){const d=await open_(new Uint8Array(buf.slice(0)));m.pages=d.numPages;
+        const p=await d.getPage(1),v=p.getViewport({scale:1}),vp=p.getViewport({scale:320/v.width}),c=document.createElement('canvas');
+        c.width=vp.width;c.height=vp.height;await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;m.thumb=thumb(c,c.width,c.height);
+        for(let i=1;i<=d.numPages;i++){const pp=await d.getPage(i);m.text.push(norm((await pp.getTextContent()).items.map(t=>t.str).join('')));pp.cleanup()}
+        d.destroy();
+      }else if(vid){m.thumb=await vthumb(blob)
+      }else{const b=await createImageBitmap(blob);m.thumb=thumb(b,b.width,b.height);b.close()}
+      m.size=blob.size;if(pre){Object.assign(m,pre);if(m.pages)m.page=Math.min(m.page,m.pages)}
+      await put('blob',m.id,blob);await put('meta',m.id,m);list.push(m);n++;draw();
+    }catch(e){console.error(e);say(e.name=='QuotaExceededError'?'容量が足りなくて保存できなかった':e.name=='PasswordException'?'パスワード付きPDFは未対応':`開けなかった: ${f.name}`);await new Promise(r=>setTimeout(r,1500))}
+  }
+  if(!pre){say(n?`${n}件追加した`:'追加できるファイルがなかった');kick()}
+  return n;
+}
+const col=new Intl.Collator('ja',{numeric:true,sensitivity:'base'}),ad=m=>m.added||parseInt(m.id);
+const SORT={open:(a,b)=>b.at-a.at,new:(a,b)=>ad(b)-ad(a),old:(a,b)=>ad(a)-ad(b),az:(a,b)=>col.compare(a.name,b.name),za:(a,b)=>col.compare(b.name,a.name)};
+try{const s=localStorage.getItem('satto-sort');if(SORT[s])$('sort').value=s}catch{}
+$('sort').onchange=()=>{try{localStorage.setItem('satto-sort',$('sort').value)}catch{}draw()};
+function draw(){
+  const q=norm($('q').value),g=$('grid');g.textContent='';
+  if(dir&&!list.some(m=>m.folder==dir))dir='';
+  $('crumb').hidden=!dir;$('crumb').children[1].textContent=dir;
+  const dirs=new Map;shown=[];vis=[];
+  for(const m of [...list].sort(SORT[$('sort').value])){
+    if(kind&&m.kind!=kind)continue;
+    if(dir&&m.folder!=dir)continue;
+    if(!dir&&!q&&m.folder){vis.push(m);(dirs.get(m.folder)||dirs.set(m.folder,[]).get(m.folder)).push(m);continue}
+    let hit=0;
+    if(q&&!norm(m.name).includes(q)){hit=m.text.findIndex(t=>t.includes(q))+1;if(!hit)continue}
+    shown.push(m);vis.push(m);
+    const d=document.createElement('div');d.className='f';
+    d.innerHTML='<div class="t"></div><div class="n"></div><div class="m"></div><button class="e" aria-label="編集">⋯</button>';
+    const t=d.children[0];t.style.backgroundImage=`url(${m.thumb})`;t.onclick=()=>{nav=[...shown];show(m,hit)};
+    d.children[1].textContent=m.name;
+    d.children[2].textContent=hit?`${hit}ページ目にヒット`:m.kind=='pdf'?`${m.page} / ${m.pages}ページ`:m.kind=='vid'?'動画':'画像';
+    d.children[3].onclick=()=>edit(m);if(sel)mark(d,[m]);g.append(d);
+  }
+  [...dirs].reverse().forEach(([name,ms])=>{
+    const d=document.createElement('div');d.className='f';
+    d.innerHTML='<div class="t dir">📁</div><div class="n"></div><div class="m"></div><button class="e" aria-label="編集">⋯</button>';
+    d.children[0].onclick=()=>{dir=name;draw();scrollTo(0,0)};
+    d.children[1].textContent=name;d.children[2].textContent=ms.length+'項目';
+    d.children[3].onclick=()=>editDir(name);if(sel)mark(d,ms);g.prepend(d);
+  });
+  $('selbar').hidden=!sel;$('home').classList.toggle('sel',!!sel);$('selb').textContent=sel?'完了':'選択';
+  if(sel){const ids=new Set(vis.map(m=>m.id));sel.forEach(id=>ids.has(id)||sel.delete(id));bar()}
+  const e=$('empty');e.hidden=!!g.children.length;
+  e.innerHTML=list.length?'見つからなかった':'まだ何もない<br>「＋ 追加」からPDF・画像・動画をまとめて入れる<br>スクショはコピーして貼り付けでも入る';
+}
+function bar(){
+  $('selbar').children[1].textContent=sel.size+'件';$('smv').disabled=$('sdel').disabled=!sel.size;
+  $('sall').textContent=sel.size&&sel.size==vis.length?'全解除':'全選択';$('sdel').textContent='削除';$('sdel')._sure=false;
+}
+function mark(d,ms){
+  d.children[3].hidden=true;const c=document.createElement('div');c.className='ck';d.append(c);
+  const up=()=>{const on=ms.every(m=>sel.has(m.id));d.classList.toggle('on',on);c.textContent=on?'✓':''};up();
+  d.onclick=()=>{const on=ms.every(m=>sel.has(m.id));ms.forEach(m=>on?sel.delete(m.id):sel.add(m.id));up();bar()};
+  d.children[0].onclick=null;
+}
+$('selb').onclick=()=>{sel=sel?null:new Set;$('menu').hidden=true;draw()};
+$('sall').onclick=()=>{sel=sel.size==vis.length?new Set:new Set(vis.map(m=>m.id));draw()};
+$('sdel').onclick=async()=>{const b=$('sdel');
+  if(!b._sure){b._sure=true;b.textContent=`本当に${sel.size}件削除`;return}
+  const ms=list.filter(m=>sel.has(m.id));b.disabled=true;
+  for(const m of ms)await remove(m);
+  list=list.filter(m=>!ms.includes(m));sel=null;draw();say(`${ms.length}件削除した`);
+};
+$('smv').onclick=()=>{
+  $('dlg').hidden=false;$('dt').textContent='移動先のフォルダ名（新しい名前なら作る）';$('di').value='';$('dok').textContent='移動';$('ddel').textContent='フォルダの外へ';
+  const mv=async n=>{const ms=list.filter(m=>sel.has(m.id));for(const m of ms){m.folder=n;touch(m)}$('dlg').hidden=true;sel=null;draw();say(`${ms.length}件移動した`)};
+  $('dok').onclick=()=>{const n=$('di').value.trim();if(n)mv(n)};$('ddel').onclick=()=>mv('');
+};
+function edit(m){
+  $('dlg').hidden=false;$('dt').textContent='名前を変える';$('di').value=m.name;$('dok').textContent='保存';$('ddel').textContent='削除';
+  let sure=false;
+  $('dok').onclick=async()=>{m.name=$('di').value.trim()||m.name;touch(m);$('dlg').hidden=true;draw()};
+  $('ddel').onclick=async()=>{if(!sure){sure=true;$('ddel').textContent='本当に削除';return}
+    await remove(m);list=list.filter(x=>x!=m);$('dlg').hidden=true;draw()};
+}
+function editDir(name){
+  $('dlg').hidden=false;$('dt').textContent='フォルダの名前を変える';$('di').value=name;$('dok').textContent='保存';$('ddel').textContent='削除';
+  const ms=list.filter(m=>m.folder==name);let sure=false;
+  $('dok').onclick=async()=>{const n=$('di').value.trim()||name;for(const m of ms){m.folder=n;touch(m)}$('dlg').hidden=true;draw()};
+  $('ddel').onclick=async()=>{if(!sure){sure=true;$('ddel').textContent=`中の${ms.length}件ごと削除`;return}
+    for(const m of ms)await remove(m);list=list.filter(m=>!ms.includes(m));$('dlg').hidden=true;draw()};
+}
+$('up').onclick=()=>{dir='';draw()};
+$('dx').onclick=()=>$('dlg').hidden=true;
+let startPage=1,cur=null,doc=null,zoom=1,io=null,url=null,gen=0,sizes=[];
+async function show(m,hit){
+  const g=++gen;cur=m;startPage=m.page;zoom=1;m.at=Date.now();put('meta',m.id,m);
+  $('view').hidden=false;$('name').textContent=m.name;$('pages').textContent='';$('pg').textContent='';$('pg').hidden=m.kind!='pdf';$('zi').hidden=$('zo').hidden=m.kind=='vid';
+  const blob=await getBlob(m.id);if(g!=gen)return;
+  if(m.kind=='img'){const i=new Image;url=i.src=URL.createObjectURL(blob);$('pages').append(i);layout();return}
+  if(m.kind=='vid'){const v=document.createElement('video');v.controls=true;v.playsInline=true;v.onerror=()=>say('この形式の動画は再生できなかった');url=v.src=URL.createObjectURL(blob);$('pages').append(v);layout();return}
+  const d=await open_(new Uint8Array(await blob.arrayBuffer()));if(g!=gen){d.destroy();return}
+  doc=d;const v=(await d.getPage(1)).getViewport({scale:1});
+  sizes=Array(d.numPages).fill(v.height/v.width);
+  io=new IntersectionObserver(es=>es.forEach(e=>{e.target._vis=e.isIntersecting;e.isIntersecting?paint(e.target):drop(e.target)}),{root:$('sc'),rootMargin:'600px 0px'});
+  for(let i=1;i<=d.numPages;i++){const e=document.createElement('div');e.className='p';e.dataset.n=i;$('pages').append(e)}
+  layout();go(hit||m.page);
+  [...$('pages').children].forEach(e=>io.observe(e));
+}
+function layout(){
+  const w=Math.min($('sc').clientWidth,1100)*zoom;$('pages').style.width=w+'px';
+  if(cur.kind=='pdf')[...$('pages').children].forEach((e,i)=>e.style.height=w*sizes[i]+'px');
+}
+function drop(e){e._task?.cancel();e._task=null;const c=e.firstChild;if(c){c.width=c.height=0;c.remove()}e._z=0}
+async function paint(e){
+  if(e._z==zoom||!doc)return;
+  e._task?.cancel();const z=e._z=zoom,g=gen,p=await doc.getPage(+e.dataset.n);
+  if(g!=gen||e._z!=z||!e._vis)return;
+  const v=p.getViewport({scale:1}),r=v.height/v.width,i=e.dataset.n-1;
+  if(Math.abs(r-sizes[i])>.001){sizes[i]=r;e.style.height=e.clientWidth*r+'px'}
+  let s=e.clientWidth/v.width*Math.min(devicePixelRatio,2);s=Math.min(s,Math.sqrt(6e6/(v.width*v.height)));
+  const vp=p.getViewport({scale:s}),c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+  const t=e._task=p.render({canvasContext:c.getContext('2d'),viewport:vp});
+  try{await t.promise}catch{return}
+  if(g!=gen||e._task!=t)return;
+  const old=e.firstChild;e.replaceChildren(c);if(old)old.width=old.height=0;
+}
+function go(n){const e=$('pages').children[n-1];if(e)$('sc').scrollTop=e.offsetTop-$('pages').offsetTop;track()}
+let saveT;
+function track(){
+  if(!doc)return;const sc=$('sc'),y=sc.getBoundingClientRect().top+sc.clientHeight/3,ps=$('pages').children;
+  let lo=0,hi=ps.length-1;while(lo<hi){const k=(lo+hi)>>1;if(ps[k].getBoundingClientRect().bottom<y)lo=k+1;else hi=k}
+  cur.page=lo+1;$('pg').textContent=`${cur.page} / ${doc.numPages}`;
+  clearTimeout(saveT);const m=cur;saveT=setTimeout(()=>put('meta',m.id,m),500);
+}
+let raf=0;$('sc').onscroll=()=>{raf||=requestAnimationFrame(()=>{raf=0;track()})};
+function setZoom(z,cx,cy){
+  z=Math.max(.5,Math.min(5,z));const sc=$('sc');cx??=sc.clientWidth/2;cy??=sc.clientHeight/2;
+  const k=z/zoom,x=(sc.scrollLeft+cx)*k-cx,y=(sc.scrollTop+cy)*k-cy;zoom=z;layout();sc.scrollLeft=x;sc.scrollTop=y;
+  if(doc)[...$('pages').children].forEach(e=>e._vis&&paint(e));
+}
+$('zi').onclick=()=>setZoom(zoom*1.3);$('zo').onclick=()=>setZoom(zoom/1.3);
+let pin=null;const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+$('sc').addEventListener('touchstart',e=>{if(e.touches.length==2&&cur.kind!='vid'){const r=$('sc').getBoundingClientRect();pin={d:dist(e.touches),s:1,x:(e.touches[0].clientX+e.touches[1].clientX)/2-r.left,y:(e.touches[0].clientY+e.touches[1].clientY)/2-r.top}}},{passive:true});
+$('sc').addEventListener('touchmove',e=>{if(pin&&e.touches.length==2){e.preventDefault();pin.s=dist(e.touches)/pin.d;const p=$('pages'),sc=$('sc');p.style.transformOrigin=`${sc.scrollLeft+pin.x-p.offsetLeft}px ${sc.scrollTop+pin.y}px`;p.style.transform=`scale(${pin.s})`}},{passive:false});
+const pend=()=>{if(!pin)return;$('pages').style.transform='';const p=pin;pin=null;setZoom(zoom*p.s,p.x,p.y)};
+$('sc').addEventListener('touchend',pend);$('sc').addEventListener('touchcancel',pend);
+$('pg').onclick=()=>{
+  $('dlg').hidden=false;$('dt').textContent=`ページ移動（1〜${doc.numPages}）`;$('di').value=cur.page;$('dok').textContent='移動';$('ddel').textContent='最初へ';
+  $('dok').onclick=()=>{$('dlg').hidden=true;go(Math.max(1,Math.min(doc.numPages,parseInt($('di').value)||1)))};
+  $('ddel').onclick=()=>{$('dlg').hidden=true;go(1)};
+};
+function close_(){
+  if(doc){clearTimeout(saveT);if(cur.page!=startPage)touch(cur);else put('meta',cur.id,cur)}
+  gen++;io?.disconnect();[...$('pages').children].forEach(e=>e.tagName=='DIV'&&drop(e));doc?.destroy();doc=null;
+  $('pages').querySelector('video')?.pause();$('pages').textContent='';
+  if(url){URL.revokeObjectURL(url);url=null}
+}
+$('back').onclick=()=>{close_();$('view').hidden=true;draw()};
+function step(d){
+  const i=nav.indexOf(cur),m=nav[i+d];
+  if(!m){say(d>0?'これが最後':'これが最初',1200);return}
+  close_();$('sc').scrollTo(0,0);show(m);say(`${i+d+1} / ${nav.length}`,1200);
+}
+let sw=null;
+$('sc').addEventListener('touchstart',e=>{
+  sw=null;if(e.touches.length!=1||zoom>1.01)return;
+  const t=e.touches[0],v=e.target.closest('video');
+  if(v&&t.clientY>v.getBoundingClientRect().bottom-80)return;
+  sw={x:t.clientX,y:t.clientY,t:Date.now()};
+},{passive:true});
+$('sc').addEventListener('touchmove',e=>{if(e.touches.length!=1)sw=null},{passive:true});
+$('sc').addEventListener('touchcancel',()=>sw=null);
+$('sc').addEventListener('touchend',e=>{
+  const a=sw;sw=null;if(!a||e.touches.length)return;
+  const t=e.changedTouches[0],dx=t.clientX-a.x,dy=t.clientY-a.y;
+  if(Date.now()-a.t<700&&Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy))step(dx<0?1:-1);
+});
+addEventListener('keydown',e=>{if($('view').hidden||!$('dlg').hidden||e.target.closest('video'))return;if(e.key=='ArrowRight')step(1);if(e.key=='ArrowLeft')step(-1)});
+addEventListener('resize',()=>{if(!$('view').hidden){const n=cur.page;layout();if(doc){[...$('pages').children].forEach(e=>{e._z=0;e._vis&&paint(e)});go(n)}}});
+$('add').onclick=()=>$('menu').hidden=!$('menu').hidden;
+$('mf').onclick=()=>{$('menu').hidden=true;$('pick').click()};
+$('md').onclick=()=>{$('menu').hidden=true;$('pickd').click()};
+$('pickd').onchange=async e=>{await add([...e.target.files]);e.target.value=''};
+$('pick').onchange=async e=>{await add([...e.target.files]);e.target.value=''};
+let qt;$('q').oninput=()=>{clearTimeout(qt);qt=setTimeout(draw,120)};
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{kind=b.dataset.k;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x==b));draw()});
+addEventListener('paste',e=>{const f=[...e.clipboardData.files].map(f=>new File([f],`貼り付け ${new Date().toLocaleString('ja-JP')}.png`,{type:f.type}));if(f.length)add(f)});
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();add([...e.dataTransfer.files])});
+
+/* ---- 同期: ファイル本体はassets、一覧は本人だけのdb領域 ---- */
+let col_=null,assets=null,syncOn=false,syncing=false,again=false,kt=0;
+const MIME={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm'};
+const OK=new Set(Object.values(MIME));
+try{syncOn=localStorage.getItem('satto-sync')=='1'}catch{}
+function ui(t){
+  $('sync').hidden=false;$('syb').textContent=syncOn?'☁︎ 今すぐ同期':'☁︎ 同期をオンにする';$('syoff').hidden=!syncOn;
+  if(t!==undefined)$('syt').textContent=t;
+}
+function kick(){if(!syncOn||!col_)return;clearTimeout(kt);kt=setTimeout(syncNow,800)}
+const body=m=>({name:m.name,kind:m.kind,folder:m.folder||'',added:ad(m),page:m.page,mt:m.mt||0,asset:m.asset,type:m.type,size:m.size});
+async function syncNow(){
+  if(!syncOn||!col_)return;
+  if(syncing){again=true;return}
+  syncing=true;ui('同期中…');let skip=0,bad=0;
+  try{
+    const snap=await col_.get();
+    if(snap.metadata.fromCache)throw {code:'offline'};
+    const remote=new Map(snap.docs.map(d=>[d.id,d.data()]));
+    for(const t of [...graves]){
+      const d=remote.get(t.id);
+      if(!d||!d.deleted)await col_.doc(t.id).set({deleted:true});
+      const a=d?.asset||t.asset;if(a)await assets.delete(a);
+      remote.set(t.id,{deleted:true});await del('meta',t.id);graves=graves.filter(x=>x!=t);
+    }
+    for(const m of list)if(!m.size){const b=await getBlob(m.id);m.size=b?.size||0}
+    for(const [id,d] of remote){
+      let m=list.find(x=>x.id==id);
+      if(d.deleted){if(m&&(m!=cur||$('view').hidden)){list=list.filter(x=>x!=m);await del('meta',id);await del('blob',id);draw()}continue}
+      if(graves.some(t=>t.id==id))continue;
+      if(!m){
+        const twin=list.find(x=>!x.synced&&!remote.has(x.id)&&x.name==d.name&&x.size==d.size&&(x.folder||'')==d.folder);
+        if(twin){const b=await getBlob(twin.id);await del('meta',twin.id);await del('blob',twin.id);twin.id=id;Object.assign(twin,d,{synced:true});await put('blob',id,b);await put('meta',id,twin);continue}
+        ui(`受信中… ${d.name}`);
+        const res=await fetch('/_blob/'+d.asset);if(!res.ok){bad++;continue}
+        const f=new File([await res.blob()],d.name,{type:d.type});
+        if(!await add([f],{...d,id,synced:true}))bad++;
+      }else if(!m.synced||(d.mt||0)>(m.mt||0)){Object.assign(m,d,{synced:true});await put('meta',id,m)}
+      else if((m.mt||0)>(d.mt||0)){await col_.doc(id).set(body(m))}
+    }
+    for(const m of [...list]){
+      if(remote.has(m.id)||m.synced)continue;
+      const b=await getBlob(m.id);if(!b)continue;
+      const type=OK.has(b.type)?b.type:(!b.type&&MIME[m.name.split('.').pop().toLowerCase()]);
+      if(!type||b.size>32*1048576){skip++;continue}
+      ui(`送信中… ${m.name}`);
+      if(!m.asset){
+        try{m.asset=(await assets.upload(b,{type})).id}
+        catch(e){if(e.code=='too_large'||e.code=='unsupported_type'){skip++;continue}throw e}
+        m.type=type;m.size=b.size;await put('meta',m.id,m);
+      }
+      if(!list.includes(m))continue;
+      await col_.doc(m.id).set(body(m));m.synced=true;await put('meta',m.id,m);
+    }
+    if($('view').hidden)draw();
+    ui(`同期済み ${new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})}`+(skip?`・この端末だけ ${skip}件（大きさか形式）`:'')+(bad?`・受信できず ${bad}件`:''));
+  }catch(e){
+    console.error(e);
+    ui({quota_or_state:'保存容量がいっぱいかも。いらないファイルを消してみて',quota_exceeded:'保存容量がいっぱいかも',rate_limited:'混み合ってる。少し待ってもう一回',offline:'サーバーにつながらない。電波を確認してもう一回'}[e.code]||`同期できなかった（${e.code||e.message||e}）`);
+  }
+  syncing=false;if(again){again=false;kick()}
+}
+$('syb').onclick=()=>{syncOn=true;try{localStorage.setItem('satto-sync','1')}catch{}ui();syncNow()};
+$('syoff').onclick=()=>{syncOn=false;try{localStorage.setItem('satto-sync','0')}catch{}ui('')};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)kick()});
+init().then(async()=>{
+  if(!window.claude?.use||!db)return;
+  const [d,a,u]=await Promise.all(['db','assets','user'].map(n=>claude.use(n)));
+  const id=await u?.id();if(!d||!a||!id)return;
+  assets=a;col_=d.collection('data/users/'+id);ui('');kick();
+});
+</script>
+<script>if('serviceWorker' in navigator&&location.protocol==='https:'&&!window.claude)navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
+</body></html>
