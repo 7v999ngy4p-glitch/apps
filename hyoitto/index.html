@@ -58,6 +58,7 @@ button:disabled{opacity:.45}
 .empty{color:var(--mut);font-size:14px;text-align:center;padding:6px 0}
 .hidden{display:none!important}
 .note{font-size:12px;color:var(--mut);line-height:1.6;margin:4px 4px 0}
+.waitc{font-size:13px;line-height:1.6;color:var(--mut);border-color:var(--ac);background:var(--ac2)}
 </style></head><body><main>
 <header><h1>ひょいっと</h1><span id="state" class="pill">準備中…</span></header>
 
@@ -80,6 +81,7 @@ button:disabled{opacity:.45}
 </section>
 
 <section id="link" class="hidden">
+  <div id="wait" class="card waitc hidden"></div>
   <div class="card">
     <div id="drop">
       <button id="pick">ファイルを選んで送る</button>
@@ -100,7 +102,7 @@ button:disabled{opacity:.45}
   <ul class="list" id="list"></ul>
   <p class="empty" id="empty">まだ何もないよ</p>
 </div>
-<p class="note">送受信中はこの画面を開いたままにしてね。受け取ったファイルは「保存」するまでこの画面の中にだけあって、閉じると消える。ファイルはサーバーを通らず、端末どうしで直接送られる。</p>
+<p class="note">ほかのアプリに切り替えたり画面を消したりしても、戻ってくれば自動でつながり直して、途中のファイルは続きから送られる。受け取ったファイルは「保存」するまでこの画面の中にだけあるので、ひょいっとを完全に閉じると消える。ファイルはサーバーを通らず、端末どうしで直接送られる。</p>
 </main>
 
 <script src="vendor/peerjs.min.js"></script>
@@ -109,6 +111,7 @@ button:disabled{opacity:.45}
 'use strict';
 const PREFIX = 'hyoitto-v1-';
 const LOW = 1 << 20, HIGH = 4 << 20, PROG_EVERY = 1 << 20;
+const HB_EVERY = 4000, HB_DEAD = 20000, PROBE_WAIT = 7000, REJOIN_FOR = 3 * 60 * 1000;
 const $ = s => document.querySelector(s);
 const myName = (() => { const u = navigator.userAgent;
   if (/iPhone/.test(u)) return 'iPhone';
@@ -118,12 +121,23 @@ const myName = (() => { const u = navigator.userAgent;
   if (/Mac/.test(u)) return 'Mac';
   return '端末'; })();
 
-let peer = null, myCode = '', conn = null, dc = null, peerName = '', remoteCode = sessionStorage.getItem('hy-remote') || '';
-let byeByMe = false, retry = 0, connectTimer = 0;
+// 数字と相手は、アプリが裏で終了されても覚えておく(戻ったときに同じ相手とつなぎ直すため)
+const store = {
+  get(k) { try { return localStorage.getItem(k) || sessionStorage.getItem(k) || ''; } catch (_) { return ''; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+  del(k) { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (_) {} }
+};
+
+let peer = null, myCode = '', conn = null, dc = null, peerName = store.get('hy-remote-name') || '', remoteCode = store.get('hy-remote');
+let byeByMe = false, byeByThem = false, connectTimer = 0, linked = false, idTries = 0;
+let lastRx = 0, peerAway = false, hbTimer = 0;
 const items = new Map();      // id -> item
 const queue = [];             // 送る順番待ち
+const outbox = [];            // つながっていない間に書いたテキスト
 let sending = false, cur = null;
 const waiters = new Map();    // id -> resolve(返事)
+const now = () => performance.now();
+const visible = () => document.visibilityState === 'visible';
 
 /* ---------- 受け取り保存(OPFS が使えれば端末に直接書く) ---------- */
 let worker = null, useDisk = false, diskDir = null;
@@ -147,9 +161,12 @@ function wcall(msg, key, transfer) { return new Promise(r => { wcb.set(key, r); 
 /* ---------- 画面 ---------- */
 function setState(t, on) { const s = $('#state'); s.textContent = t; s.classList.toggle('on', !!on); }
 function say(t, bad) { const m = $('#msg'); m.textContent = t || ''; m.classList.toggle('bad', !!bad); }
+function wait(t) { const w = $('#wait'); w.textContent = t || ''; w.classList.toggle('hidden', !t); }
 function showLinked(yes) {
+  linked = yes;
   $('#pair').classList.toggle('hidden', yes); $('#link').classList.toggle('hidden', !yes);
   $('#again').classList.toggle('hidden', yes || !remoteCode);
+  if (!yes) wait('');
 }
 function fmt(n) { if (n < 1024) return n + ' B'; const u = ['KB', 'MB', 'GB']; let i = -1; do { n /= 1024; i++; } while (n >= 1024 && i < 2); return (n >= 100 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i]; }
 function iconFor(type, name) {
@@ -165,7 +182,7 @@ function renderQR(text) {
 function newItem(o) {
   const li = document.createElement('li'); li.className = 'it';
   li.innerHTML = '<div class="ic"></div><div class="bd"><div class="nm"></div><div class="mt"></div><div class="pb"><i></i></div><div class="acts"></div></div>';
-  const it = Object.assign({ li, ic: li.querySelector('.ic'), nm: li.querySelector('.nm'), mt: li.querySelector('.mt'), pb: li.querySelector('.pb'), bar: li.querySelector('.pb i'), acts: li.querySelector('.acts'), done: false, n: 0, t0: 0 }, o);
+  const it = Object.assign({ li, ic: li.querySelector('.ic'), nm: li.querySelector('.nm'), mt: li.querySelector('.mt'), pb: li.querySelector('.pb'), bar: li.querySelector('.pb i'), acts: li.querySelector('.acts'), done: false, n: 0, t0: 0, n0: 0 }, o);
   items.set(it.id, it);
   if (it.kind === 'text') { it.nm.className = 'tx'; it.nm.textContent = it.text; it.ic.textContent = '💬'; it.pb.remove(); }
   else { it.nm.textContent = it.name; it.ic.textContent = iconFor(it.type, it.name); }
@@ -175,12 +192,14 @@ function newItem(o) {
 function meta(it, t, bad) { it.mt.textContent = t; it.mt.classList.toggle('bad', !!bad); }
 function btn(it, label, fn, cls) { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; it.acts.appendChild(b); return b; }
 function clearActs(it) { it.acts.textContent = ''; }
+function barTo(it) { if (it.size) it.bar.style.width = (100 * it.n / it.size).toFixed(1) + '%'; }
 let rafSet = new Set(), rafOn = false;
-function progress(it) { rafSet.add(it); if (!rafOn) { rafOn = true; requestAnimationFrame(() => { rafOn = false; for (const x of rafSet) drawProg(x); rafSet.clear(); }); } }
+// 進み具合の表示はまとめて0.15秒おきに描く(裏に回ったあとも止まらないようにタイマーで)
+function progress(it) { rafSet.add(it); if (!rafOn) { rafOn = true; setTimeout(() => { rafOn = false; for (const x of rafSet) drawProg(x); rafSet.clear(); }, 150); } }
 function drawProg(it) {
-  if (it.done || !it.size) return;
-  it.bar.style.width = (100 * it.n / it.size).toFixed(1) + '%';
-  const sec = (performance.now() - it.t0) / 1000, sp = sec > .5 ? it.n / sec : 0;
+  if (it.done || !it.size || it.paused || (it.dir === 'out' && it.state !== 'send')) return;
+  barTo(it);
+  const sec = (now() - it.t0) / 1000, sp = sec > .5 ? (it.n - it.n0) / sec : 0;
   meta(it, `${it.dir === 'out' ? '送信中' : '受信中'} ${fmt(it.n)} / ${fmt(it.size)}${sp ? '・' + fmt(sp) + '/秒' : ''}`);
 }
 function thumb(it) {
@@ -190,101 +209,195 @@ function thumb(it) {
 }
 function removeItem(it) {
   if (it.url) URL.revokeObjectURL(it.url);
-  if (it.dir === 'in' && it.kind === 'file' && useDisk) worker.postMessage({ op: 'abort', id: it.id, fname: it.id });
+  if (it.dir === 'in' && it.kind === 'file' && !it.done && useDisk) worker.postMessage({ op: 'abort', id: it.id, fname: it.id });
+  if (it.dir === 'out' && it.resume && dc) ctl({ t: 'cancel', id: it.id });
+  if (cur === it) { cur = null; busyCheck(); }
   it.li.remove(); items.delete(it.id); const q = queue.indexOf(it); if (q >= 0) queue.splice(q, 1);
   if (!items.size) $('#empty').classList.remove('hidden');
 }
 
-/* ---------- 画面を消さない(送受信中) ---------- */
+/* ---------- 画面を消さない(送受信中と、送る物が残っている間) ---------- */
 let wake = null;
 async function keepAwake(on) {
   try {
-    if (on && !wake && navigator.wakeLock && document.visibilityState === 'visible') { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+    if (on && !wake && navigator.wakeLock && visible()) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
     if (!on && wake) { await wake.release(); wake = null; }
   } catch (e) { wake = null; }
 }
-function busy() { return sending || !!cur; }
+function busy() { return sending || !!cur || (linked && queue.some(x => x.state === 'wait')); }
 function busyCheck() { keepAwake(busy()); }
 
 /* ---------- 繋ぐ ---------- */
 function newCode() { const a = new Uint32Array(1); crypto.getRandomValues(a); return String(100000 + a[0] % 900000); }
 function makePeer() {
-  myCode = sessionStorage.getItem('hy-code') || newCode();
+  myCode = store.get('hy-code') || newCode();
   const opts = Object.assign({ debug: 0 }, window.HYOITTO_PEER || {});
-  peer = new Peer(PREFIX + myCode, opts);
-  peer.on('open', () => {
-    sessionStorage.setItem('hy-code', myCode);
+  const p = peer = new Peer(PREFIX + myCode, opts);
+  p.on('open', () => {
+    if (peer !== p) return;
+    idTries = 0; store.set('hy-code', myCode);
     $('#mycode').textContent = myCode;
     renderQR(location.origin + location.pathname + '#' + myCode);
-    if (!conn || !conn.open) setState('待機中');
-    const want = pendingJoin; pendingJoin = '';
-    if (want) join(want);
+    if (!conn || !conn.open) setState(linked ? 'つなぎ直しています…' : '待機中');
+    const want = pendingJoin; pendingJoin = null;
+    if (want) join(want.code, want.auto);
+    else if (!conn && rejoinUntil) tryRejoin();
   });
-  peer.on('connection', c => accept(c));
-  peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => { try { if (peer.disconnected && !peer.destroyed) peer.reconnect(); } catch (e) {} }, 1500); });
-  peer.on('error', e => {
+  p.on('connection', c => { if (peer === p) accept(c); });
+  p.on('disconnected', () => { if (peer === p && !p.destroyed) setTimeout(() => { try { if (p.disconnected && !p.destroyed) p.reconnect(); } catch (e) {} }, 1500); });
+  p.on('error', e => {
+    if (peer !== p) return;
     const t = e.type;
-    if (t === 'unavailable-id') { sessionStorage.removeItem('hy-code'); peer.destroy(); setTimeout(makePeer, 50); return; }
-    if (t === 'peer-unavailable') { clearTimeout(connectTimer); say('その数字の端末が見つからない。相手の画面にひょいっとが開いているか確かめてね', true); if (!conn || !conn.open) setState('待機中'); $('#go').disabled = false; return; }
-    if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') { setState('ネットに繋がっていない'); say('繋ぎ役のサーバーに届かない。少し待つと自動でやり直す', true);
-      setTimeout(() => { if (peer.destroyed) makePeer(); else if (peer.disconnected) { try { peer.reconnect(); } catch (_) {} } }, 3000); return; }
-    say('うまく繋がらなかった(' + t + ')', true);
+    if (t === 'unavailable-id') {
+      // 裏から戻った直後は、前の自分がまだサーバーに残っていることがある。同じ数字のまま少し待つ
+      p.destroy();
+      if (remoteCode && idTries < 6) { idTries++; setTimeout(makePeer, 3000); }
+      else { idTries = 0; store.del('hy-code'); setTimeout(makePeer, 50); }
+      return;
+    }
+    if (t === 'peer-unavailable') { joinFailed(); return; }
+    if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') {
+      if (!conn || !conn.open) setState(linked ? 'つなぎ直しています…' : 'ネットに繋がっていない');
+      if (!linked) say('繋ぎ役のサーバーに届かない。少し待つと自動でやり直す', true);
+      setTimeout(() => { if (peer !== p) return; if (p.destroyed) makePeer(); else if (p.disconnected) { try { p.reconnect(); } catch (_) {} } }, 3000); return; }
+    if (!linked) say('うまく繋がらなかった(' + t + ')', true);
   });
 }
-let pendingJoin = '';
-function join(code) {
+let pendingJoin = null, joining = null;
+function join(code, auto) {
   code = (code || '').replace(/\D/g, '');
   if (code.length !== 6) { say('6けたの数字を入れてね', true); return; }
   if (code === myCode) { say('それはこの端末の数字だよ。相手の端末に出ている数字を入れてね', true); return; }
-  if (!peer || !peer.open) { pendingJoin = code; say('準備ができたら繋ぐね'); return; }
+  if (!auto) { byeByMe = false; remoteBusy = false; }
+  if (!peer || !peer.open) { pendingJoin = { code, auto }; if (!auto) say('準備ができたら繋ぐね'); return; }
   if (conn && conn.open) return;
-  byeByMe = false; say(''); setState('繋いでいます…'); $('#go').disabled = true;
+  if (conn && !conn.open && conn._mine) { if (auto) return; try { conn.close(); } catch (_) {} conn = null; }
+  if (!auto) { say(''); setState('繋いでいます…'); $('#go').disabled = true; }
   const c = peer.connect(PREFIX + code, { reliable: true, serialization: 'raw', metadata: { code: myCode, name: myName } });
-  c._mine = true; c._remote = code;
+  c._mine = true; c._remote = code; c._auto = !!auto;
+  joining = c;
   setup(c);
   clearTimeout(connectTimer);
-  connectTimer = setTimeout(() => { if (conn === c && !c.open) { c.close(); conn = null; $('#go').disabled = false; setState('待機中');
-    say('繋がらなかった。同じWi-Fiにすると繋がりやすいよ。もう一度試してみて', true); } }, 20000);
+  connectTimer = setTimeout(() => { if (conn === c && !c.open && joining === c) joinFailed(); }, auto ? 12000 : 20000);
+}
+function joinFailed() {
+  clearTimeout(connectTimer);
+  const c = joining; joining = null;
+  if (!c) return;                              // もう片付け済み
+  if (conn === c && !c.open) { conn = null; try { c.close(); } catch (_) {} }
+  $('#go').disabled = false;
+  if (c && c._auto) { scheduleRejoin(); return; }
+  if (!linked) { setState('待機中'); say(c ? '繋がらなかった。相手の画面にひょいっとが開いているか確かめてね。同じWi-Fiにすると繋がりやすいよ' : 'その数字の端末が見つからない。相手の画面にひょいっとが開いているか確かめてね', true); }
+  else scheduleRejoin();
 }
 function accept(c) {
   const rc = (c.metadata && c.metadata.code) || '';
-  if (conn && conn.open) { c.on('open', () => { try { c.send(JSON.stringify({ t: 'busy' })); } catch (_) {} setTimeout(() => c.close(), 300); }); return; }
+  if (conn && conn.open) {
+    // 同じ相手からつなぎ直しが来たら、古い方は死んでいるとみなして新しい方に乗り換える
+    if (rc && rc === remoteCode) { lost(conn, true); }
+    else { c.on('open', () => { try { c.send(JSON.stringify({ t: 'busy' })); } catch (_) {} setTimeout(() => c.close(), 300); }); return; }
+  }
   // お互い同時に繋ごうとしたら、数字が小さい方から繋いだ方を残す
-  if (conn && conn._mine && !conn.open) { if (rc && rc > myCode) { c.on('open', () => c.close()); return; } try { conn.close(); } catch (_) {} }
+  if (conn && conn._mine && !conn.open) { if (rc && rc > myCode) { c.on('open', () => c.close()); return; } clearTimeout(connectTimer); joining = null; const o = conn; conn = null; try { o.close(); } catch (_) {} }
   c._remote = rc; setup(c);
 }
 function setup(c) {
   conn = c;
   c.on('open', () => {
     if (conn !== c) { c.close(); return; }
-    clearTimeout(connectTimer); retry = 0; $('#go').disabled = false;
+    c._wasOpen = true;
+    clearTimeout(connectTimer); joining = null; stopRejoin(); $('#go').disabled = false;
     dc = c.dataChannel; dc.bufferedAmountLowThreshold = LOW;
-    if (c._remote) { remoteCode = c._remote; sessionStorage.setItem('hy-remote', remoteCode); }
+    if (c._remote) { remoteCode = c._remote; store.set('hy-remote', remoteCode); }
     peerName = (c.metadata && !c._mine && c.metadata.name) || peerName || '相手';
-    setState(peerName + 'と接続中', true); showLinked(true); say('');
+    lastRx = now(); peerAway = false; byeByMe = false; byeByThem = false; remoteBusy = false;
+    setState(peerName + 'と接続中', true); showLinked(true); say(''); wait('');
     ctl({ t: 'hello', name: myName, code: myCode });
+    if (!visible()) ctl({ t: 'away' });
+    while (outbox.length && dc) { const m = outbox.shift(); ctl(m); const it = items.get(m.id); if (it) meta(it, '送った'); }
+    startHB(); refreshQueued(); busyCheck();
     pump();
   });
-  c.on('data', onData);
-  c.on('close', () => closed(c));
-  c.on('error', () => closed(c));
-  try { c.peerConnection && c.peerConnection.addEventListener('iceconnectionstatechange', () => { const s = c.peerConnection.iceConnectionState; if ((s === 'failed' || s === 'closed') && conn === c) closed(c); }); } catch (_) {}
+  c.on('data', d => { if (conn !== c) return; lastRx = now(); onData(d); });
+  c.on('close', () => lost(c));
+  c.on('error', () => lost(c));
+  try { c.peerConnection && c.peerConnection.addEventListener('iceconnectionstatechange', () => { const s = c.peerConnection.iceConnectionState; if ((s === 'failed' || s === 'closed') && conn === c) lost(c); }); } catch (_) {}
 }
-function closed(c) {
+// 接続が切れた。replaced=true は同じ相手との新しい接続に乗り換えるとき
+function lost(c, replaced) {
   if (conn !== c) return;
-  conn = null; dc = null; clearTimeout(connectTimer);
+  const wasOpen = !!c._wasOpen;
+  conn = null; dc = null; clearTimeout(connectTimer); clearInterval(hbTimer);
+  if (joining === c) joining = null;
+  if (!wasOpen && !replaced) {
+    // つなぎにいって、つながらなかった
+    if (c._mine && c._auto) scheduleRejoin();
+    else if (c._mine && !linked) { $('#go').disabled = false; setState('待機中'); say('繋がらなかった。相手の画面にひょいっとが開いているか確かめてね。同じWi-Fiにすると繋がりやすいよ', true); }
+    else if (c._mine) scheduleRejoin();
+    return;
+  }
   try { c.close(); } catch (_) {}
   for (const w of waiters.values()) w({ t: 'gone' }); waiters.clear();
-  if (cur) { failIncoming(cur, '途中で切れた'); cur = null; }
-  for (const it of queue) if (it.state === 'send' || it.state === 'offer') { it.state = 'fail'; }
-  sending = false; busyCheck(); refreshQueued();
-  showLinked(false); $('#go').disabled = false;
-  if (byeByMe) { setState('待機中'); say('切断した'); return; }
-  setState('切れた'); say('接続が切れた');
-  // 数字が小さい方が自動で繋ぎ直す
-  if (remoteCode && myCode < remoteCode && retry < 3) { retry++; setTimeout(() => { if (!conn && document.visibilityState === 'visible') join(remoteCode); }, 1500 * retry); }
+  if (cur) { pauseIncoming(cur); cur = null; }
+  for (const it of queue) if (it.state === 'send' || it.state === 'offer') { it.state = 'wait'; it.resume = it.resume || it.n > 0; }
+  busyCheck();
+  if (replaced) return;
+  refreshQueued();
+  $('#go').disabled = false;
+  if (byeByMe) { stopRejoin(); showLinked(false); setState('待機中'); say(byeByThem ? '相手が切断した' : '切断した'); return; }
+  if (remoteBusy) { showLinked(false); setState('待機中'); return; }
+  // 画面はそのまま。相手が戻れば自動でつながり、途中の転送は続きから再開する
+  showLinked(true); peerAway = false;
+  setState('つなぎ直しています…');
+  wait(peerName ? peerName + 'の画面が閉じているか、電波が途切れたみたい。相手の画面でひょいっとを開けば自動でつながって、途中のファイルは続きから送られる' : '');
+  startRejoin();
 }
-function ctl(m) { if (dc && dc.readyState === 'open') dc.send(JSON.stringify(m)); }
+function dropConn(c) { if (conn === c) { try { c.close(); } catch (_) {} lost(c); } }
+function ctl(m) { if (dc && dc.readyState === 'open') { try { dc.send(JSON.stringify(m)); } catch (_) {} } }
+
+/* ---------- つなぎ直し ---------- */
+let rejoinUntil = 0, rejoinTimer = 0, rejoinN = 0, remoteBusy = false;
+function startRejoin(ms) {
+  if (!remoteCode || byeByMe) return;
+  rejoinUntil = Date.now() + (ms || REJOIN_FOR); rejoinN = 0;
+  clearTimeout(rejoinTimer); rejoinTimer = setTimeout(tryRejoin, 800);
+}
+function stopRejoin() { rejoinUntil = 0; clearTimeout(rejoinTimer); }
+function scheduleRejoin() {
+  clearTimeout(rejoinTimer);
+  if (!rejoinUntil) return;
+  rejoinTimer = setTimeout(tryRejoin, Math.min(10000, 1500 * Math.pow(1.6, rejoinN++)));
+}
+function tryRejoin() {
+  clearTimeout(rejoinTimer);
+  if (!rejoinUntil || (conn && conn.open) || byeByMe || remoteBusy || !remoteCode) return;
+  if (Date.now() > rejoinUntil) { giveUp(); return; }
+  if (!visible()) return;                       // 裏にいる間は休む。戻ったらまた始める
+  if (conn && !conn.open) { scheduleRejoin(); return; } // 相手からの接続を待っている
+  if (!peer || !peer.open) { if (peer && peer.disconnected && !peer.destroyed) { try { peer.reconnect(); } catch (_) {} } scheduleRejoin(); return; }
+  join(remoteCode, true);
+}
+function giveUp() {
+  stopRejoin();
+  if (conn && conn.open) return;
+  if (!linked) return;
+  showLinked(false); setState('待機中');
+  say(peerName + 'とつながらなかった。相手の画面でひょいっとを開くと、また自動でつながる');
+}
+
+/* ---------- 生きているかの確認 ---------- */
+function startHB() { clearInterval(hbTimer); hbTimer = setInterval(hb, HB_EVERY); }
+function hb() {
+  const c = conn; if (!c || !c.open) return;
+  if (!visible()) return;
+  ctl({ t: 'ping' });
+  if (!peerAway && now() - lastRx > HB_DEAD) dropConn(c);
+}
+function probe() {
+  const c = conn; if (!c || !c.open) return;
+  const t = now(); ctl({ t: 'back' }); ctl({ t: 'ping', want: 1 });
+  setTimeout(() => { if (conn === c && lastRx < t) dropConn(c); }, PROBE_WAIT);
+}
 
 /* ---------- 送る ---------- */
 let seq = 0;
@@ -295,49 +408,56 @@ function addFiles(list) {
     if (/^image\//.test(it.type) && f.size < 30e6) { it.url = URL.createObjectURL(f); thumb(it); }
     queue.push(it); queuedView(it);
   }
-  pump();
+  busyCheck(); pump();
 }
 function queuedView(it) {
-  clearActs(it); it.bar.style.width = '0%';
-  meta(it, it.state === 'fail' ? '送れなかった' : (conn && conn.open ? '順番待ち ' : '繋がったら送る ') + fmt(it.size), it.state === 'fail');
-  if (it.state === 'fail') { btn(it, 'もう一度送る', () => { it.state = 'wait'; queuedView(it); pump(); }, 'sub'); btn(it, '消す', () => removeItem(it), 'ghost'); }
-  else btn(it, 'やめる', () => { removeItem(it); }, 'ghost');
+  clearActs(it); barTo(it); if (!it.n) it.bar.style.width = '0%';
+  const on = conn && conn.open;
+  const t = it.state === 'fail' ? '送れなかった'
+    : it.resume ? (on ? `続きから送る ${fmt(it.n)} / ${fmt(it.size)}` : `途中で止まった ${fmt(it.n)} / ${fmt(it.size)}・つながったら続きから送る`)
+    : (on ? '順番待ち ' : '繋がったら送る ') + fmt(it.size);
+  meta(it, t, it.state === 'fail');
+  if (it.state === 'fail') { btn(it, 'もう一度送る', () => { it.state = 'wait'; it.resume = false; it.n = 0; queuedView(it); pump(); }, 'sub'); btn(it, '消す', () => removeItem(it), 'ghost'); }
+  else btn(it, 'やめる', () => { removeItem(it); busyCheck(); }, 'ghost');
 }
 function refreshQueued() { for (const it of queue) if (it.state === 'wait' || it.state === 'fail') queuedView(it); }
 async function pump() {
   if (sending || !dc || dc.readyState !== 'open') return;
-  const it = queue.find(x => x.state === 'wait'); if (!it) return;
+  const it = queue.find(x => x.state === 'wait'); if (!it) { busyCheck(); return; }
   sending = true; busyCheck();
-  try { await sendFile(it); } catch (e) { if (it.state !== 'done') { it.state = 'fail'; queuedView(it); } }
+  try { await sendFile(it); }
+  catch (e) { if (it.state !== 'done' && it.state !== 'fail' && items.has(it.id)) { it.state = 'wait'; it.resume = it.resume || it.n > 0; queuedView(it); } }
   sending = false; busyCheck();
   if (dc) pump();
 }
 function answer(id) { return new Promise(r => waiters.set(id, r)); }
-function lowWater() {
-  return new Promise(r => { if (!dc || dc.bufferedAmount <= LOW) return r();
-    const d = dc; const done = () => { d.removeEventListener('bufferedamountlow', done); clearInterval(iv); r(); };
-    d.addEventListener('bufferedamountlow', done); const iv = setInterval(() => { if (!dc || dc !== d || d.bufferedAmount <= LOW) done(); }, 250); });
+function lowWater(d) {
+  return new Promise(r => { if (dc !== d || d.bufferedAmount <= LOW) return r();
+    const done = () => { d.removeEventListener('bufferedamountlow', done); clearInterval(iv); r(); };
+    d.addEventListener('bufferedamountlow', done); const iv = setInterval(() => { if (dc !== d || d.bufferedAmount <= LOW) done(); }, 250); });
 }
 function chunkSize() {
   let max = 0; try { max = conn.peerConnection.sctp.maxMessageSize; } catch (_) {}
   return (!max || max >= 65536) ? 65536 : 16384;
 }
 async function sendFile(it) {
-  it.state = 'offer'; clearActs(it); meta(it, '相手の返事を待っています…');
-  ctl({ t: 'file', id: it.id, name: it.name, size: it.size, type: it.type });
+  it.state = 'offer'; clearActs(it); meta(it, it.resume ? '続きから送る準備中…' : '相手の返事を待っています…');
+  ctl({ t: 'file', id: it.id, name: it.name, size: it.size, type: it.type, resume: !!it.resume });
   const a = await answer(it.id);
   if (a.t === 'gone') throw 0;
+  if (a.t === 'got') { sentDone(it); return; }
   if (a.t === 'no') { it.state = 'fail'; queuedView(it); meta(it, a.why === 'space' ? '相手の端末の空きが足りない' : '相手が受け取らなかった', true); return; }
-  it.state = 'send'; it.t0 = performance.now(); it.n = 0; it.stop = false;
+  const from = Math.max(0, Math.min(it.size, Number(a.from) || 0));
+  it.state = 'send'; it.t0 = now(); it.n = from; it.n0 = from; it.stop = false;
   btn(it, 'やめる', () => { it.stop = true; }, 'ghost');
   const f = it.file, CH = chunkSize(), d = dc;
-  let off = 0, next = it.size ? f.slice(0, CH).arrayBuffer() : null;
+  let off = from, next = off < it.size ? f.slice(off, off + CH).arrayBuffer() : null;
   const got = answer(it.id);
   while (off < it.size) {
-    if (it.stop) { ctl({ t: 'cancel', id: it.id }); waiters.delete(it.id); it.state = 'fail'; queuedView(it); meta(it, 'やめた', true); return; }
+    if (it.stop) { ctl({ t: 'cancel', id: it.id }); waiters.delete(it.id); it.state = 'fail'; it.resume = false; queuedView(it); meta(it, 'やめた', true); return; }
     const buf = await next; off += buf.byteLength;
     next = off < it.size ? f.slice(off, off + CH).arrayBuffer() : null;
-    if (d.bufferedAmount > HIGH) await lowWater();
+    if (d.bufferedAmount > HIGH) await lowWater(d);
     if (dc !== d || d.readyState !== 'open') throw 0;
     d.send(buf);
   }
@@ -345,18 +465,23 @@ async function sendFile(it) {
   meta(it, '相手が保存するのを待っています…');
   const g = await got;
   if (g.t === 'gone') throw 0;
-  if (g.t === 'stop') { it.state = 'fail'; queuedView(it); meta(it, '相手がやめた', true); return; }
-  it.state = 'done'; it.done = true; it.bar.style.width = '100%';
-  const sec = (performance.now() - it.t0) / 1000;
+  if (g.t === 'stop') { it.state = 'fail'; it.resume = false; queuedView(it); meta(it, '相手がやめた', true); return; }
+  sentDone(it);
+}
+function sentDone(it) {
+  it.state = 'done'; it.done = true; it.resume = false; it.bar.style.width = '100%';
+  const sec = it.t0 ? (now() - it.t0) / 1000 : 0;
   clearActs(it); meta(it, `送った ${fmt(it.size)}` + (sec > 1 ? `・${Math.round(sec)}秒` : ''));
   setTimeout(() => it.pb.classList.add('hidden'), 800);
   const q = queue.indexOf(it); if (q >= 0) queue.splice(q, 1);
   it.file = null;
 }
 function sendText() {
-  const v = $('#txt').value; if (!v.trim() || !dc) return;
-  const id = uid(); ctl({ t: 'text', id, text: v });
-  const it = newItem({ id, kind: 'text', dir: 'out', text: v }); meta(it, '送った'); it.done = true;
+  const v = $('#txt').value; if (!v.trim() || !linked) return;
+  const id = uid(), m = { t: 'text', id, text: v };
+  const it = newItem({ id, kind: 'text', dir: 'out', text: v }); it.done = true;
+  if (dc && dc.readyState === 'open') { ctl(m); meta(it, '送った'); }
+  else { outbox.push(m); meta(it, '繋がったら送る'); }
   $('#txt').value = '';
 }
 
@@ -375,30 +500,56 @@ function onChunk(buf) {
 }
 async function onCtl(m) {
   switch (m.t) {
-    case 'hello': peerName = String(m.name || '相手').slice(0, 30); if (m.code) { remoteCode = String(m.code); sessionStorage.setItem('hy-remote', remoteCode); } setState(peerName + 'と接続中', true); break;
-    case 'busy': say('相手はほかの端末と繋がっている', true); break;
+    case 'hello': peerName = String(m.name || '相手').slice(0, 30); store.set('hy-remote-name', peerName); if (m.code) { remoteCode = String(m.code); store.set('hy-remote', remoteCode); } peerAway = false; setState(peerName + 'と接続中', true); wait(''); break;
+    case 'busy': remoteBusy = true; stopRejoin(); if (!(conn && conn._auto)) say('相手はほかの端末と繋がっている', true); break;
+    case 'bye': byeByMe = true; byeByThem = true; stopRejoin(); break;
+    case 'ping': if (m.want) ctl({ t: 'pong' }); break;
+    case 'away': peerAway = true; setState(peerName + 'の画面が閉じている', true); wait(peerName + 'の画面が閉じているあいだは止まる。開き直せば続きから送られる'); break;
+    case 'back': peerAway = false; setState(peerName + 'と接続中', true); wait(''); break;
     case 'file': await incoming(m); break;
     case 'end': await finishIncoming(m.id); break;
-    case 'cancel': if (cur && cur.id === m.id) { failIncoming(cur, '相手がやめた'); cur = null; busyCheck(); } break;
+    case 'cancel': { const it = items.get(String(m.id)); if (it && it.dir === 'in' && !it.done) { failIncoming(it, '相手がやめた'); if (cur === it) cur = null; busyCheck(); } break; }
     case 'ok': case 'no': case 'got': case 'stop': { const w = waiters.get(m.id); if (w) { waiters.delete(m.id); w(m); } break; }
     case 'prog': { const it = items.get(m.id); if (it && it.dir === 'out' && !it.done) { it.n = m.n; progress(it); } break; }
-    case 'text': { const it = newItem({ id: String(m.id), kind: 'text', dir: 'in', text: String(m.text || '') }); it.done = true; textActs(it); break; }
+    case 'text': { if (items.has(String(m.id))) break; const it = newItem({ id: String(m.id), kind: 'text', dir: 'in', text: String(m.text || '') }); it.done = true; textActs(it); break; }
   }
 }
 async function incoming(m) {
+  const id = String(m.id);
+  const ex = items.get(id);
+  // 途中で切れたファイルの続き
+  if (ex && ex.dir === 'in' && ex.kind === 'file' && !ex.done && !ex.drop) {
+    if (cur && cur !== ex) pauseIncoming(cur);
+    cur = ex; ex.paused = false; ex.t0 = now(); ex.n0 = ex.n; busyCheck();
+    clearActs(ex); btn(ex, 'やめる', () => stopIncoming(ex), 'ghost');
+    meta(ex, '続きから受け取っています…');
+    ctl({ t: 'ok', id, from: ex.n });
+    return;
+  }
+  if (ex && ex.dir === 'in' && ex.done && ex.file) { ctl({ t: 'got', id }); return; }  // もう受け取り済み(返事だけ届かなかった)
+  if (ex) { ctl({ t: 'no', id }); return; }
+  if (cur) pauseIncoming(cur);
   const size = Math.max(0, Number(m.size) || 0);
-  const it = newItem({ id: String(m.id), kind: 'file', dir: 'in', name: String(m.name || 'ファイル').slice(0, 200), size, type: String(m.type || ''), parts: [] });
+  const it = newItem({ id, kind: 'file', dir: 'in', name: String(m.name || 'ファイル').slice(0, 200), size, type: String(m.type || ''), parts: [] });
   meta(it, '受け取り準備中…');
   if (useDisk) {
     try { const e = await navigator.storage.estimate(); if (e.quota && e.quota - (e.usage || 0) < size + 20e6) { failIncoming(it, 'この端末の空きが足りなくて受け取れなかった'); ctl({ t: 'no', id: it.id, why: 'space' }); return; } } catch (_) {}
     await wcall({ op: 'open', id: it.id, fname: it.id }, 'opened:' + it.id);
   }
-  cur = it; it.t0 = performance.now(); busyCheck();
-  clearActs(it); btn(it, 'やめる', () => { if (cur === it) { it.drop = true; ctl({ t: 'stop', id: it.id }); failIncoming(it, 'やめた'); cur = null; busyCheck(); } }, 'ghost');
-  ctl({ t: 'ok', id: it.id });
+  cur = it; it.t0 = now(); busyCheck();
+  clearActs(it); btn(it, 'やめる', () => stopIncoming(it), 'ghost');
+  ctl({ t: 'ok', id: it.id, from: 0 });
+}
+function stopIncoming(it) { it.drop = true; ctl({ t: 'stop', id: it.id }); failIncoming(it, 'やめた'); if (cur === it) cur = null; busyCheck(); }
+function pauseIncoming(it) {
+  if (it.done || it.drop) return;
+  it.paused = true; barTo(it);
+  clearActs(it); meta(it, `途中で止まった ${fmt(it.n)} / ${fmt(it.size)}・つながったら続きから受け取る`);
+  btn(it, '消す', () => removeItem(it), 'ghost');
 }
 async function finishIncoming(id) {
   const it = cur; if (!it || it.id !== id) return;
+  if (it.n !== it.size) { failIncoming(it, '途中が欠けたので受け取れなかった。もう一度送ってもらってね'); cur = null; ctl({ t: 'stop', id }); busyCheck(); return; }
   let file;
   if (useDisk) {
     await wcall({ op: 'close', id }, 'closed:' + id);
@@ -408,7 +559,7 @@ async function finishIncoming(id) {
   cur = null; busyCheck();
   it.file = file; it.done = true; it.bar.style.width = '100%';
   ctl({ t: 'got', id });
-  const sec = (performance.now() - it.t0) / 1000;
+  const sec = (now() - it.t0) / 1000;
   meta(it, `受け取った ${fmt(file.size)}` + (sec > 1 ? `・${Math.round(sec)}秒` : ''));
   setTimeout(() => it.pb && it.pb.classList.add('hidden'), 800);
   if (/^image\//.test(it.type) && file.size < 30e6) { it.url = URL.createObjectURL(file); thumb(it); }
@@ -443,7 +594,11 @@ $('#go').onclick = () => join($('#code-in').value);
 $('#code-in').addEventListener('input', e => { const v = e.target.value.replace(/\D/g, '').slice(0, 6); e.target.value = v; if (v.length === 6) join(v); });
 $('#code-in').addEventListener('keydown', e => { if (e.key === 'Enter') join(e.target.value); });
 $('#again-btn').onclick = () => join(remoteCode);
-$('#bye').onclick = () => { byeByMe = true; if (conn) conn.close(); };
+$('#bye').onclick = () => {
+  byeByMe = true; stopRejoin(); outbox.length = 0;
+  if (conn) { ctl({ t: 'bye' }); const c = conn; setTimeout(() => { try { c.close(); } catch (_) {} lost(c); }, 50); }
+  else { showLinked(false); setState('待機中'); say('切断した'); }
+};
 $('#pick').onclick = () => $('#file').click();
 $('#file').onchange = e => { if (e.target.files.length) addFiles([...e.target.files]); e.target.value = ''; };
 $('#send-txt').onclick = sendText;
@@ -451,28 +606,37 @@ $('#txt').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey
 const drop = $('#drop');
 ['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); drop.classList.add('over'); } }));
 ['dragleave', 'drop'].forEach(t => document.addEventListener(t, e => { if (t === 'dragleave' && e.relatedTarget) return; drop.classList.remove('over'); }));
-document.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); if (conn && conn.open) addFiles([...e.dataTransfer.files]); } });
+document.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); if (linked) addFiles([...e.dataTransfer.files]); } });
 document.addEventListener('paste', e => {
-  if (!conn || !conn.open || e.target === $('#txt') || e.target === $('#code-in')) return;
+  if (!linked || e.target === $('#txt') || e.target === $('#code-in')) return;
   const fs = [...(e.clipboardData && e.clipboardData.files || [])];
   if (fs.length) { e.preventDefault(); addFiles(fs); }
 });
 if (!/iPhone|iPad|Android/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)) $('#drop-hint').textContent = 'ここにドラッグ・貼り付けでも送れる。いくつでもまとめてOK';
-window.addEventListener('beforeunload', e => { if (busy()) { e.preventDefault(); e.returnValue = ''; } });
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
+window.addEventListener('beforeunload', e => { if (sending || cur) { e.preventDefault(); e.returnValue = ''; } });
+function onShow() {
   busyCheck();
   if (peer && peer.disconnected && !peer.destroyed) { try { peer.reconnect(); } catch (_) {} }
-  if (!conn && remoteCode && !byeByMe && myCode < remoteCode) { retry = 0; join(remoteCode); }
+  if (peer && peer.destroyed) makePeer();
+  if (conn && conn.open) { probe(); return; }
+  // 戻ってきたら、どちらの端末からでもつなぎ直す
+  if (remoteCode && !byeByMe && !remoteBusy && (linked || rejoinUntil)) startRejoin();
+}
+document.addEventListener('visibilitychange', () => {
+  if (visible()) onShow(); else ctl({ t: 'away' });
 });
+window.addEventListener('pageshow', e => { if (e.persisted) onShow(); });
+window.addEventListener('online', () => { if (visible()) onShow(); });
 
 /* ---------- はじまり ---------- */
 (async () => {
   const h = location.hash.replace(/\D/g, '');
-  if (h.length === 6) { pendingJoin = h; history.replaceState(null, '', location.pathname + location.search); }
+  if (h.length === 6) { pendingJoin = { code: h, auto: false }; history.replaceState(null, '', location.pathname + location.search); }
   showLinked(false);
   await setupDisk();
-  window.__hy = { get useDisk() { return useDisk; }, get conn() { return conn; }, items, get myCode() { return myCode; } };
+  window.__hy = { get useDisk() { return useDisk; }, get conn() { return conn; }, items, get myCode() { return myCode; }, get linked() { return linked; }, drop: () => conn && dropConn(conn) };
+  // アプリが裏で終了されて開き直したときは、さっきの相手に少しのあいだ自動でつなぎにいく
+  if (!pendingJoin && remoteCode) startRejoin(45000);
   makePeer();
 })();
 </script>

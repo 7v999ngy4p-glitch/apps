@@ -1,7 +1,7 @@
 // ひょいっと:アプリ本体と部品を端末に取っておく
 // ・ページはネット優先(3秒で返事がなければ取っておいた分)
 // ・部品は取っておいた分を使い、裏で新しくする
-const CACHE='hyoitto-app-v1';
+const CACHE='hyoitto-app-v2';
 const BASE=new URL('./',self.registration.scope).href;
 const PAGE=BASE;
 const ASSETS=['vendor/peerjs.min.js','vendor/qrcode.js','recv-worker.js'].map(p=>BASE+p);
