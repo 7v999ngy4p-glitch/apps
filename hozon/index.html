@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>ポンと保存</title>
+<meta name="claude:search" content="選んだ動画や画像を、ファイルのままではなく写真アプリにそのまま保存するための小さなツール。共有メニューを開いて「ビデオを保存」へ渡す。ネットがなくても動く。緑色のシンプルな画面。">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ポンと保存">
+<meta name="theme-color" content="#16a34a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{color-scheme:light dark;--bg:#f2f3f5;--card:#fff;--fg:#1b1d21;--mut:#747a84;--ac:#16a34a;--acfg:#fff;--line:#e2e4e8}
+@media(prefers-color-scheme:dark){:root{--bg:#111317;--card:#1e2127;--fg:#eef0f3;--mut:#9098a3;--ac:#22c55e;--acfg:#06220f;--line:#2b2f37}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px -apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif}
+button{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:14px;min-height:48px;min-width:48px;background:var(--card)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+main{max-width:560px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(150px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mut);font-size:14px;margin:0 0 16px;line-height:1.5}
+#pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;width:100%;min-height:140px;border:2px dashed var(--ac);background:transparent;color:var(--ac);font-weight:700;font-size:18px}
+#pick small{font-weight:400;color:var(--mut);font-size:13px}
+#pick.drag{background:color-mix(in srgb,var(--ac) 12%,transparent)}
+#list{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px}
+.item{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:16px;padding:10px}
+.thumb{width:72px;height:72px;border-radius:10px;background:#000;object-fit:cover;flex:none}
+.meta{flex:1;min-width:0}
+.name{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.size{font-size:13px;color:var(--mut);margin-top:2px}
+.rm{background:transparent;color:var(--mut);font-size:22px;line-height:1}
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:12px calc(16px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
+#bar .in{max-width:560px;margin:0 auto}
+#msg{min-height:20px;font-size:14px;color:var(--mut);margin:0 0 8px;text-align:center}
+#msg.err{color:#dc2626}
+.row{display:flex;gap:10px}
+#save{flex:1;background:var(--ac);color:var(--acfg);font-weight:700;font-size:17px}
+#dl{background:var(--card)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+</style>
+<main>
+<h1>ポンと保存</h1>
+<p class="sub">動画や画像を選んで「写真に保存」を押すと共有メニューが開く。「ビデオを保存」を選べばファイルじゃなく写真アプリに入る。ネットなしでも使える。</p>
+<button id="pick" type="button">動画を選ぶ<small>画像も選べる・複数OK・ここにドロップでもOK</small></button>
+<input id="file" type="file" accept="video/*,image/*" multiple hidden>
+<ul id="list"></ul>
+</main>
+<div id="bar"><div class="in">
+<p id="msg" role="status" aria-live="polite"></p>
+<div class="row"><button id="save" type="button" disabled>写真に保存</button><button id="dl" type="button" disabled>ダウンロード</button></div>
+</div></div>
+<script>
+(()=>{
+const $=s=>document.querySelector(s);
+const pick=$('#pick'),input=$('#file'),list=$('#list'),save=$('#save'),dl=$('#dl'),msg=$('#msg');
+let items=[]; // {file,url,li}
+const say=(t,err)=>{msg.textContent=t||'';msg.className=err?'err':'';};
+const fmt=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' KB';
+const sync=()=>{save.disabled=dl.disabled=!items.length;pick.firstChild.textContent=items.length?'さらに追加する':'動画を選ぶ';};
+
+function add(files){
+  let n=0;
+  for(const f of files){
+    if(!/^(video|image)\//.test(f.type)&&!/\.(mp4|mov|m4v|webm|mkv|jpe?g|png|gif|heic|webp)$/i.test(f.name))continue;
+    if(items.some(i=>i.file.name===f.name&&i.file.size===f.size&&i.file.lastModified===f.lastModified))continue;
+    const url=URL.createObjectURL(f);
+    const li=document.createElement('li');li.className='item';
+    const isVid=/^video\//.test(f.type)||/\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name);
+    const th=document.createElement(isVid?'video':'img');
+    th.className='thumb';
+    if(isVid){th.muted=true;th.playsInline=true;th.preload='metadata';th.src=url+'#t=0.1';}else{th.src=url;th.alt='';th.loading='lazy';}
+    const meta=document.createElement('div');meta.className='meta';
+    const nm=document.createElement('div');nm.className='name';nm.textContent=f.name;
+    const sz=document.createElement('div');sz.className='size';sz.textContent=fmt(f.size);
+    meta.append(nm,sz);
+    const rm=document.createElement('button');rm.className='rm';rm.type='button';rm.textContent='×';rm.setAttribute('aria-label',f.name+' を外す');
+    const it={file:f,url,li};
+    rm.onclick=()=>{URL.revokeObjectURL(url);li.remove();items=items.filter(x=>x!==it);sync();say('');};
+    li.append(th,meta,rm);list.append(li);items.push(it);n++;
+  }
+  sync();
+  if(n)say(n+'件を追加した');else if(files.length)say('動画か画像のファイルを選んでね',true);
+}
+
+pick.onclick=()=>input.click();
+input.onchange=()=>{add([...input.files]);input.value='';};
+['dragenter','dragover'].forEach(e=>addEventListener(e,ev=>{ev.preventDefault();pick.classList.add('drag');}));
+['dragleave','drop'].forEach(e=>addEventListener(e,ev=>{ev.preventDefault();pick.classList.remove('drag');}));
+addEventListener('drop',ev=>{if(ev.dataTransfer?.files?.length)add([...ev.dataTransfer.files]);});
+
+save.onclick=async()=>{
+  const files=items.map(i=>i.file);
+  if(!files.length)return;
+  if(!navigator.canShare||!navigator.canShare({files})){
+    say('この端末では共有メニューが使えない。「ダウンロード」を使ってね',true);return;
+  }
+  try{
+    await navigator.share({files});
+    say('共有メニューで「ビデオを保存」(画像は「画像を保存」)を選んだ?');
+  }catch(e){
+    if(e&&e.name==='AbortError'){say('キャンセルした');return;}
+    say('共有できなかった。1本ずつ試すか「ダウンロード」を使ってね',true);
+  }
+};
+
+dl.onclick=()=>{
+  items.forEach((it,i)=>setTimeout(()=>{
+    const a=document.createElement('a');a.href=it.url;a.download=it.file.name;
+    document.body.append(a);a.click();a.remove();
+  },i*400));
+  say('ダウンロードを始めた');
+};
+
+if('serviceWorker' in navigator&&location.protocol==='https:'&&!window.claude)navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+</script>
+</body></html>
