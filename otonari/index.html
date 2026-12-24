@@ -13,6 +13,18 @@
 <link rel="stylesheet" href="style.css">
 </head><body>
 
+<div id="boot" style="padding:24px;font-size:18px;line-height:1.7">読み込み中…</div>
+<script>
+// 古い端末で動かないときに原因を画面に出す(古い書き方だけで書くこと)
+(function(){
+  var b=document.getElementById('boot'),v=/OS (\d+[_\d]*)/.exec(navigator.userAgent),os=v?'iOS '+v[1].replace(/_/g,'.'):navigator.userAgent,ng=0;
+  function say(t){if(!b)return;ng=1;b.style.display='block';b.innerText='うまく動かなかった。この画面のスクショを送ってね\n'+os+'\n'+t;}
+  window.addEventListener('error',function(e){if(window.__booted)return;var t=e.target;say(e.message?e.message+' ('+String(e.filename).split('/').pop()+':'+e.lineno+')':'読み込めない: '+((t&&(t.src||t.href))||''));},true);
+  window.__boot=function(){window.__booted=1;if(!ng)b.style.display='none';};
+  setTimeout(function(){if(!window.__booted&&!ng)say('時間がかかりすぎている');},15000);
+})();
+</script>
+
 <section id="start" class="page hidden">
   <h1>おとなり</h1>
   <p class="lead">古いiPadを、絵の資料やPDFを映すサブ画面にする</p>

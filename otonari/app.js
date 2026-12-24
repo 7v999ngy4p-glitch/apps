@@ -361,5 +361,6 @@ function runController() {
   const start = r => { store.set('role', r); show('#start', false); if (r === 'mon') { const s = document.createElement('script'); s.src = 'vendor/qrcode.js'; s.onload = runMonitor; document.head.appendChild(s); } else runController(); };
   const r = store.get('role');
   if (r === 'mon' || r === 'ctl') start(r); else { show('#start', true); $('#as-mon').onclick = () => start('mon'); $('#as-ctl').onclick = () => start('ctl'); }
+  if (window.__boot) window.__boot();
   if ('serviceWorker' in navigator && !window.OTONARI_PEER) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
