@@ -1,0 +1,70 @@
+/* iOS 12 のSafariでも崩れないように、gap(flex)・inset・aspect-ratio は使わない */
+:root{--bg:#17181b;--card:#232529;--line:#34373d;--fg:#f0f0ee;--mut:#a0a4ac;--ac:#ffb454;--on:#2a1c05}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,"Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;-webkit-text-size-adjust:100%}
+.hidden{display:none!important}
+button{font:inherit;color:var(--fg);background:var(--line);border:0;border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+button.on,button.main,#go,#ask-ok,#memo-ok{background:var(--ac);color:var(--on);font-weight:600}
+button.ghost{background:none;color:var(--mut)}
+button:disabled{opacity:.4}
+button:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.page{max-width:1100px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(30px + env(safe-area-inset-bottom))}
+h1{font-size:22px;margin:0}
+.lead{color:var(--mut);margin:4px 0 22px}
+.role{display:block;width:100%;max-width:520px;text-align:left;background:var(--card);border-radius:16px;padding:20px;margin-bottom:12px}
+.role b{display:block;font-size:18px}.role span{color:var(--mut);font-size:14px}
+
+/* サブ画面 */
+#mon{position:fixed;top:0;left:0;right:0;bottom:0;background:#000;overflow:hidden;touch-action:none}
+#stage{position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden}
+#stage img{position:absolute;display:block;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:none}
+#stage .txt{position:absolute;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:4%;text-align:center;white-space:pre-wrap;word-break:break-word;font-weight:600;line-height:1.4;pointer-events:none}
+#timer{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.12)}
+#timer i{display:block;height:100%;background:var(--ac);transform-origin:0 0;transform:scaleX(0)}
+#pair{position:absolute;top:0;left:0;right:0;bottom:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;overflow:auto}
+#pair p{margin:0}
+#pair .big{font-size:20px;font-weight:600}
+#pair .sub{color:var(--mut);font-size:15px;margin-top:8px}
+#pair .dim{font-size:13px;margin-top:22px}
+#pair button{margin-top:16px}
+#qr{margin:18px 0 10px}#qr svg{width:240px;height:240px;display:block;border-radius:12px;background:#fff}
+#mycode{font-size:44px;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums}
+#bar{position:absolute;left:0;right:0;bottom:0;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:rgba(20,21,24,.92);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;transform:translateY(100%);visibility:hidden;transition:transform .18s,visibility .18s}
+#bar.show{transform:none;visibility:visible}
+#bar button{margin:4px}
+#pos{min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
+#mstate{font-style:normal;font-size:13px;color:var(--mut);margin:0 8px}
+#ask{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
+#ask div{background:var(--card);border-radius:16px;padding:22px;max-width:360px;margin:20px;text-align:right}
+#ask p{text-align:left;margin:0 0 16px}#ask button{margin-left:8px}
+
+/* 操作側 */
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.pill{font-size:13px;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:4px 12px}
+.pill.on{color:var(--ac);border-color:var(--ac)}
+.card{background:var(--card);border-radius:16px;padding:16px;max-width:520px}
+.lbl{margin:0 0 8px;font-size:14px;color:var(--mut)}
+.hint{font-size:13px;color:var(--mut);margin:8px 2px}
+.row{display:flex}.row.end{justify-content:flex-end;margin-top:8px}
+input,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-width:0}
+#code-in{font-size:22px;letter-spacing:.2em;text-align:center;margin-right:8px}
+#go{white-space:nowrap}
+#msg{color:var(--ac);font-size:14px;margin:10px 2px;min-height:21px}
+#pad{position:relative;background:#000;border-radius:14px;overflow:hidden;height:300px;touch-action:none;-webkit-user-select:none;user-select:none}
+#pad-in{position:absolute;overflow:hidden;background:#000;box-shadow:0 0 0 1px var(--line)}
+#pad-in img{position:absolute;display:block;pointer-events:none}
+#pad-in .txt{position:absolute;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:4%;text-align:center;white-space:pre-wrap;word-break:break-word;font-weight:600;line-height:1.4;pointer-events:none}
+#pad-empty{position:absolute;top:0;left:0;right:0;bottom:0;margin:0;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--mut);padding:20px}
+.ctrls{display:flex;flex-wrap:wrap;margin:0 -4px}.ctrls button{margin:4px}
+.add .main{flex:1 0 auto}
+#memo-box{margin-top:8px}
+#prog{font-size:13px;color:var(--mut);margin:8px 2px;min-height:20px}
+#thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));grid-gap:8px}
+.th{position:relative;height:92px;border-radius:10px;overflow:hidden;background:#000;border:2px solid transparent;cursor:pointer}
+.th.on{border-color:var(--ac)}
+.th img{width:100%;height:100%;object-fit:contain;display:block}
+.th p{margin:0;padding:6px;font-size:12px;line-height:1.35;height:100%;overflow:hidden;word-break:break-all}
+.th button{position:absolute;top:0;right:0;min-height:0;width:36px;height:36px;padding:0;background:rgba(0,0,0,.6);border-radius:0 8px 0 10px;font-size:15px;line-height:1}
+#panel.off .ctrls:not(.add),#panel.off #pad{opacity:.45}
+body.over #panel .right{outline:2px dashed var(--ac);outline-offset:6px;border-radius:10px}
+@media(min-width:820px){.cols{display:flex}.left{flex:1.5;min-width:0;margin-right:18px}.right{flex:1;min-width:0}#pad{height:56vh}}

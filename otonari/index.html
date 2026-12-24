@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="おとなり">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#17181b">
+<title>おとなり</title>
+<link rel="stylesheet" href="style.css">
+</head><body>
+
+<section id="start" class="page hidden">
+  <h1>おとなり</h1>
+  <p class="lead">古いiPadを、絵の資料やPDFを映すサブ画面にする</p>
+  <button class="role" id="as-mon"><b>この端末に映す</b><span>サブ画面にするほう(古いiPad)</span></button>
+  <button class="role" id="as-ctl"><b>この端末から操作する</b><span>画像を選んで送るほう(iPad Pro・iPhone・PC)</span></button>
+</section>
+
+<section id="mon" class="hidden">
+  <div id="stage"></div>
+  <div id="timer" class="hidden"><i></i></div>
+  <div id="pair">
+    <p class="big">操作するほうのカメラで、このQRを読む</p>
+    <div id="qr"></div>
+    <div id="mycode">------</div>
+    <p class="sub">カメラが使えないときは、もう一方で「おとなり」を開いて<br>「この端末から操作する」を選び、この数字を入れる</p>
+    <p class="sub dim">画面が消えないようにするには、設定 → 画面表示と明るさ → 自動ロック →「なし」</p>
+    <button id="pair-close" class="hidden">閉じる</button>
+  </div>
+  <div id="bar">
+    <button data-a="prev" aria-label="前へ">◀</button>
+    <span id="pos"></span>
+    <button data-a="next" aria-label="次へ">▶</button>
+    <button data-a="n"></button>
+    <button data-a="flip">左右反転</button>
+    <button data-a="gray">白黒</button>
+    <button data-a="auto"></button>
+    <button data-a="qr">QR</button>
+    <button data-a="role">役割を変える</button>
+    <em id="mstate"></em>
+  </div>
+  <div id="ask" class="hidden"><div>
+    <p><b id="ask-name"></b> がつなごうとしている。許可する?</p>
+    <button id="ask-no" class="ghost">しない</button><button id="ask-ok">許可する</button>
+  </div></div>
+</section>
+
+<section id="ctl" class="page hidden">
+  <header><h1>おとなり</h1><span id="cstate" class="pill">未接続</span></header>
+  <div id="join" class="card">
+    <p class="lbl">サブ画面に出ている6けたの数字</p>
+    <div class="row"><input id="code-in" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000"><button id="go">つなぐ</button></div>
+    <p class="hint">QRをカメラで読めば、数字を入れなくてもつながる</p>
+  </div>
+  <p id="msg"></p>
+  <div id="panel" class="hidden">
+    <div class="cols">
+      <div class="left">
+        <div id="pad"><div id="pad-in"></div><p id="pad-empty">ここに画像やPDFを入れると、サブ画面に映る</p></div>
+        <p class="hint" id="pad-hint">つまんで拡大、なぞって移動、ダブルタップで元の大きさ</p>
+        <div class="ctrls">
+          <button data-a="prev" aria-label="前へ">◀</button>
+          <button data-a="next" aria-label="次へ">▶</button>
+          <button data-a="n"></button>
+          <button data-a="flip">左右反転</button>
+          <button data-a="gray">白黒</button>
+          <button data-a="auto"></button>
+        </div>
+      </div>
+      <div class="right">
+        <div class="ctrls add">
+          <button id="pick" class="main">画像・PDFを足す</button>
+          <button id="paste">貼り付け</button>
+          <button id="memo">文字</button>
+        </div>
+        <input type="file" id="file" multiple accept="image/*,application/pdf,.pdf" class="hidden">
+        <div id="memo-box" class="hidden"><textarea id="memo-t" rows="3" placeholder="サブ画面に大きく出す文字"></textarea><div class="row end"><button id="memo-ok">出す</button></div></div>
+        <p id="prog"></p>
+        <div id="thumbs"></div>
+        <button id="clear" class="ghost hidden">全部消す</button>
+      </div>
+    </div>
+  </div>
+  <button id="c-role" class="ghost">つなぐ相手・役割を変える</button>
+</section>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="app.js"></script>
+</body></html>
