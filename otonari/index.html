@@ -100,6 +100,7 @@
   <button id="c-role" class="ghost">つなぐ相手・役割を変える</button>
 </section>
 
-<script src="vendor/peerjs.min.js"></script>
+<script>/* 直接通信ができる端末だけ読む(古いSafariでは文法エラーになる) */if(window.RTCPeerConnection&&window.Promise)document.write('<script src="vendor/peerjs.min.js"><\/script>');</script>
+<script src="vendor/nacl.min.js"></script>
 <script src="app.js"></script>
 </body></html>

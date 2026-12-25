@@ -1,10 +1,10 @@
 // おとなり:アプリ本体と部品を端末に取っておく
 // ・ページはネット優先(3秒で返事がなければ取っておいた分)
 // ・部品は取っておいた分を使い、裏で新しくする
-const CACHE='otonari-app-v2';
+const CACHE='otonari-app-v3';
 const BASE=new URL('./',self.registration.scope).href;
 const PAGE=BASE;
-const ASSETS=['app.js','style.css','vendor/peerjs.min.js','vendor/qrcode.js'].map(p=>BASE+p);
+const ASSETS=['app.js','style.css','vendor/peerjs.min.js','vendor/nacl.min.js','vendor/qrcode.js'].map(p=>BASE+p);
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll([new Request(PAGE,{cache:'reload'}),...ASSETS])).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('otonari-app')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{

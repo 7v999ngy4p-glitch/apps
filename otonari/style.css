@@ -1,4 +1,4 @@
-/* iOS 12 のSafariでも崩れないように、gap(flex)・inset・aspect-ratio は使わない */
+/* iOS 9〜12 のSafariでも崩れないように、gap(flex)・inset・aspect-ratio は使わない */
 :root{--bg:#17181b;--card:#232529;--line:#34373d;--fg:#f0f0ee;--mut:#a0a4ac;--ac:#ffb454;--on:#2a1c05}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,"Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;-webkit-text-size-adjust:100%}
@@ -8,7 +8,7 @@ button.on,button.main,#go,#ask-ok,#memo-ok{background:var(--ac);color:var(--on);
 button.ghost{background:none;color:var(--mut)}
 button:disabled{opacity:.4}
 button:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-.page{max-width:1100px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(30px + env(safe-area-inset-bottom))}
+.page{max-width:1100px;margin:0 auto;padding:16px 16px 30px;padding:calc(16px + env(safe-area-inset-top)) 16px calc(30px + env(safe-area-inset-bottom))}
 h1{font-size:22px;margin:0}
 .lead{color:var(--mut);margin:4px 0 22px}
 .role{display:block;width:100%;max-width:520px;text-align:left;background:var(--card);border-radius:16px;padding:20px;margin-bottom:12px}
@@ -29,7 +29,7 @@ h1{font-size:22px;margin:0}
 #pair button{margin-top:16px}
 #qr{margin:18px 0 10px}#qr svg{width:240px;height:240px;display:block;border-radius:12px;background:#fff}
 #mycode{font-size:44px;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums}
-#bar{position:absolute;left:0;right:0;bottom:0;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:rgba(20,21,24,.92);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;transform:translateY(100%);visibility:hidden;transition:transform .18s,visibility .18s}
+#bar{position:absolute;left:0;right:0;bottom:0;padding:10px 10px 10px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:rgba(20,21,24,.92);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;transform:translateY(100%);visibility:hidden;transition:transform .18s,visibility .18s}
 #bar.show{transform:none;visibility:visible}
 #bar button{margin:4px}
 #pos{min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
