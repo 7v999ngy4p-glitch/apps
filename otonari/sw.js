@@ -1,7 +1,7 @@
 // おとなり:アプリ本体と部品を端末に取っておく
 // ・ページはネット優先(3秒で返事がなければ取っておいた分)
 // ・部品は取っておいた分を使い、裏で新しくする
-const CACHE='otonari-app-v3';
+const CACHE='otonari-app-v4';
 const BASE=new URL('./',self.registration.scope).href;
 const PAGE=BASE;
 const ASSETS=['app.js','style.css','vendor/peerjs.min.js','vendor/nacl.min.js','vendor/qrcode.js'].map(p=>BASE+p);

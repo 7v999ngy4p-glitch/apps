@@ -789,7 +789,7 @@ function runMonitor() {
         setTimeout(c._bye, 300);
     } };
     setInterval(function () {
-        conns.slice().forEach(function (c) { if (Date.now() - c._rx > (c.relay ? 40000 : 20000))
+        conns.slice().forEach(function (c) { if (Date.now() - c._rx > (c.relay ? 90000 : 60000))
             c._bye(); });
         if (!visible())
             return;
@@ -831,6 +831,66 @@ function runController() {
     var busy = false, wait = null, total = 0, doneN = 0;
     var view = new View($('#pad-in'), function (it) { return ({ url: local.get(it.id) || it.thumb }); });
     var say = function (t) { $('#msg').textContent = t || ''; };
+    /* 裏に回ってもつないでおく。iOSのSafariは裏のページを止めるが、音を再生中なら止めないので、聞こえない音を流し続ける */
+    var mobile = /iPhone|iPad|Android/.test(devName);
+    var bgOn = store.get('bg') !== '0', au = null, playing = false;
+    var alive = function () { return visible() || playing || !mobile; };
+    function hush() {
+        var sr = 8000, n = sr * 20, b = new DataView(new ArrayBuffer(44 + n * 2)), w = function (o, t) { for (var i = 0; i < t.length; i++)
+            b.setUint8(o + i, t.charCodeAt(i)); };
+        w(0, 'RIFF');
+        b.setUint32(4, 36 + n * 2, true);
+        w(8, 'WAVEfmt ');
+        b.setUint32(16, 16, true);
+        b.setUint16(20, 1, true);
+        b.setUint16(22, 1, true);
+        b.setUint32(24, sr, true);
+        b.setUint32(28, sr * 2, true);
+        b.setUint16(32, 2, true);
+        b.setUint16(34, 16, true);
+        w(36, 'data');
+        b.setUint32(40, n * 2, true);
+        for (var i = 0; i < n; i++)
+            b.setInt16(44 + i * 2, i % 97 ? 0 : 1, true);
+        return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
+    }
+    function bgLabel() {
+        var b = $('#bg');
+        show('#bg-box', mobile || FORCE_OLD);
+        b.classList.toggle('on', bgOn);
+        b.textContent = '裏でもつないでおく:' + (bgOn ? 'オン' : 'オフ');
+        $('#bg-note').textContent = !bgOn ? '別のアプリに切り替えると切れる。戻ればつながり直す' : playing ? '別のアプリを使っていても切れない。そのかわり、ほかのアプリの音楽は止まる' : '画面のどこかを一度押すと有効になる';
+    }
+    function hold() {
+        if (!mobile || !bgOn || !want || !code || playing)
+            return;
+        if (!au) {
+            au = document.createElement('audio');
+            au.src = hush();
+            au.loop = true;
+            au.setAttribute('playsinline', '');
+            au.addEventListener('playing', function () { playing = true; bgLabel(); });
+            au.addEventListener('pause', function () { playing = false; bgLabel(); });
+            try {
+                if (navigator.audioSession)
+                    navigator.audioSession.type = 'playback';
+                if (navigator.mediaSession)
+                    navigator.mediaSession.metadata = new MediaMetadata({ title: 'おとなり', artist: 'サブ画面とつないでいます' });
+            }
+            catch (e) { }
+        }
+        var q = au.play();
+        if (q && q.catch)
+            q.catch(function () { });
+    }
+    document.addEventListener('click', hold, true);
+    document.addEventListener('touchend', hold, true);
+    document.addEventListener('visibilitychange', function () { if (visible())
+        hold(); });
+    $('#bg').onclick = function () { bgOn = !bgOn; store.set('bg', bgOn ? '1' : '0'); if (bgOn)
+        hold();
+    else if (au)
+        au.pause(); bgLabel(); };
     function fit() { var b = $('#pad'), W = b.clientWidth, H = b.clientHeight; if (!W)
         return; var s = Math.min(W / vw, H / vh), w = Math.round(vw * s), h = Math.round(vh * s); Object.assign($('#pad-in').style, { width: w + 'px', height: h + 'px', left: (W - w) / 2 + 'px', top: (H - h) / 2 + 'px' }); if (w !== view.W || h !== view.H)
         view.size(w, h); }
@@ -902,7 +962,7 @@ function runController() {
             say('ネットにつながっていないみたい'); });
     }
     function join() {
-        if (conn || !want || !code || !visible())
+        if (conn || !want || !code || !alive())
             return;
         if (mode === 'relay')
             return hook(Relay.connect(code, sec));
@@ -1021,7 +1081,7 @@ function runController() {
         local.delete(id);
     } }
     setInterval(function () {
-        if (!visible())
+        if (!alive())
             return;
         if (conn) {
             if (conn._open) {
@@ -1432,11 +1492,14 @@ function runController() {
     document.addEventListener('drop', function (e) { e.preventDefault(); document.body.classList.remove('over'); if (e.dataTransfer.files.length)
         addFiles(e.dataTransfer.files); });
     window.__ot = { get list() { return list; }, get st() { return st; }, addFiles: addFiles };
+    bgLabel();
     draw();
     if (mode === 'rtc')
         makePeer();
     else
         join();
+    if (FORCE_OLD)
+        window.__ot.audio = function () { return au; };
 }
 /* ---------- 起動 ---------- */
 (function () {

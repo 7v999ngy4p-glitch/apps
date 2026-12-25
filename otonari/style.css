@@ -68,3 +68,4 @@ input,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid 
 #panel.off .ctrls:not(.add),#panel.off #pad{opacity:.45}
 body.over #panel .right{outline:2px dashed var(--ac);outline-offset:6px;border-radius:10px}
 @media(min-width:820px){.cols{display:flex}.left{flex:1.5;min-width:0;margin-right:18px}.right{flex:1;min-width:0}#pad{height:56vh}}
+#bg-box{margin:18px 0 6px}

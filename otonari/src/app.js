@@ -230,7 +230,7 @@ function runMonitor() {
   $('#ask-ok').onclick = () => { const c = asking; asking = null; show('#ask', false); if (c) welcome(c); };
   $('#ask-no').onclick = () => { const c = asking; asking = null; show('#ask', false); if (c) { send(c, { t: 'no' }); setTimeout(c._bye, 300); } };
   setInterval(() => {
-    conns.slice().forEach(c => { if (Date.now() - c._rx > (c.relay ? 40000 : 20000)) c._bye(); });
+    conns.slice().forEach(c => { if (Date.now() - c._rx > (c.relay ? 90000 : 60000)) c._bye(); });
     if (!visible()) return;
     if (!RTC) return;
     if (!peer || peer.destroyed) makePeer(); else if (peer.disconnected) { try { peer.reconnect(); } catch (e) { makePeer(); } }
@@ -249,6 +249,28 @@ function runController() {
   let list = [], next = null, st = newState(), vw = 1024, vh = 768; const local = new Map(), jobs = []; let busy = false, wait = null, total = 0, doneN = 0;
   const view = new View($('#pad-in'), it => ({ url: local.get(it.id) || it.thumb }));
   const say = t => { $('#msg').textContent = t || ''; };
+
+  /* 裏に回ってもつないでおく。iOSのSafariは裏のページを止めるが、音を再生中なら止めないので、聞こえない音を流し続ける */
+  const mobile = /iPhone|iPad|Android/.test(devName); let bgOn = store.get('bg') !== '0', au = null, playing = false;
+  const alive = () => visible() || playing || !mobile;
+  function hush() { // ごく小さいノイズ20秒(完全な無音だと、再生していない扱いにされることがある)
+    const sr = 8000, n = sr * 20, b = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => { for (let i = 0; i < t.length; i++) b.setUint8(o + i, t.charCodeAt(i)); };
+    w(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, sr, true); b.setUint32(28, sr * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) b.setInt16(44 + i * 2, i % 97 ? 0 : 1, true);
+    return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
+  }
+  function bgLabel() { const b = $('#bg'); show('#bg-box', mobile || FORCE_OLD); b.classList.toggle('on', bgOn); b.textContent = '裏でもつないでおく:' + (bgOn ? 'オン' : 'オフ');
+    $('#bg-note').textContent = !bgOn ? '別のアプリに切り替えると切れる。戻ればつながり直す' : playing ? '別のアプリを使っていても切れない。そのかわり、ほかのアプリの音楽は止まる' : '画面のどこかを一度押すと有効になる'; }
+  function hold() { // 音の再生は、画面を触ったときにしか始められない
+    if (!mobile || !bgOn || !want || !code || playing) return;
+    if (!au) { au = document.createElement('audio'); au.src = hush(); au.loop = true; au.setAttribute('playsinline', ''); 
+      au.addEventListener('playing', () => { playing = true; bgLabel(); }); au.addEventListener('pause', () => { playing = false; bgLabel(); });
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: 'おとなり', artist: 'サブ画面とつないでいます' }); } catch (e) {} }
+    const q = au.play(); if (q && q.catch) q.catch(() => {});
+  }
+  document.addEventListener('click', hold, true); document.addEventListener('touchend', hold, true);
+  document.addEventListener('visibilitychange', () => { if (visible()) hold(); });
+  $('#bg').onclick = () => { bgOn = !bgOn; store.set('bg', bgOn ? '1' : '0'); if (bgOn) hold(); else if (au) au.pause(); bgLabel(); };
 
   function fit() { const b = $('#pad'), W = b.clientWidth, H = b.clientHeight; if (!W) return; const s = Math.min(W / vw, H / vh), w = Math.round(vw * s), h = Math.round(vh * s); Object.assign($('#pad-in').style, { width: w + 'px', height: h + 'px', left: (W - w) / 2 + 'px', top: (H - h) / 2 + 'px' }); if (w !== view.W || h !== view.H) view.size(w, h); }
   function draw() {
@@ -275,7 +297,7 @@ function runController() {
     p.on('open', () => { if (p === peer) join(); });
     p.on('error', e => { if (p !== peer) return; if (e.type === 'peer-unavailable') { drop(); swap(); join(); } else if (e.type === 'network' && !ok) say('ネットにつながっていないみたい'); }); }
   function join() {
-    if (conn || !want || !code || !visible()) return;
+    if (conn || !want || !code || !alive()) return;
     if (mode === 'relay') return hook(Relay.connect(code, sec));
     if (!peer || peer.destroyed) return makePeer();
     if (peer.disconnected) { try { peer.reconnect(); } catch (e) { makePeer(); } return; }
@@ -302,7 +324,7 @@ function runController() {
     else if (m.t === 'got') { if (wait && wait.id === m.id) { const w = wait; wait = null; w.ok(); } }
   }
   function free(id) { const u = local.get(id); if (u) { URL.revokeObjectURL(u); local.delete(id); } }
-  setInterval(() => { if (!visible()) return;
+  setInterval(() => { if (!alive()) return;
     if (conn) { if (conn._open) { const w = conn.relay ? 9000 : 0; if (Date.now() - lastPing > w) { lastPing = Date.now(); send(conn, { t: 'ping' }); } if (Date.now() - rx > (conn.relay ? 25000 : 13000)) drop(); } else if (Date.now() - since > (conn.relay ? 10000 : 12000)) { const rl = conn.relay; drop(); swap(); if (rl && ++fails > 1) say('サブ画面が見つからない。古いほうで「おとなり」を開いているか、数字が合っているか、ネットにつながっているか確かめてね'); } }
     if (!conn) join(); }, 3000);
   document.addEventListener('visibilitychange', () => { if (!visible()) return; if (conn && conn._open) { const t = Date.now(); send(conn, { t: 'ping' }); const c = conn; setTimeout(() => { if (conn === c && rx < t) { drop(); join(); } }, conn.relay ? 4000 : 2500); } else join(); });
@@ -365,7 +387,8 @@ function runController() {
   document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('over'); });
   document.addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('over'); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
   window.__ot = { get list() { return list; }, get st() { return st; }, addFiles };
-  draw(); if (mode === 'rtc') makePeer(); else join();
+  bgLabel(); draw(); if (mode === 'rtc') makePeer(); else join();
+  if (FORCE_OLD) window.__ot.audio = () => au;
 }
 
 /* ---------- 起動 ---------- */
